@@ -1,5 +1,7 @@
 package ua.mk.svitlo;
 
+import android.content.Intent;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -8,7 +10,10 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.view.OneShotPreDrawListener;
+import androidx.core.widget.NestedScrollView;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.widget.ViewPager2;
 
@@ -27,8 +32,11 @@ import java.time.format.DateTimeFormatter;
 public class DayActivity extends AppCompatActivity {
     static final String EXTRA_DOM = "dom";
     static final String EXTRA_DAY = "day";   // 0 = today, 1 = tomorrow
+    static final String EXTRA_WIDGET = "from_widget";
 
     private long domId;
+    private boolean widgetEntry, selectAddress;
+    private int openGeneration;
     private int bottomInset;
     private final DaysAdapter adapter = new DaysAdapter();
 
@@ -45,13 +53,16 @@ public class DayActivity extends AppCompatActivity {
             bottomInset = bottom;
             adapter.notifyDataSetChanged();
         });
-        domId = getIntent().getLongExtra(EXTRA_DOM, 0);
+        readEntryIntent(getIntent());
         int day = getIntent().getIntExtra(EXTRA_DAY, 0);
 
         MaterialToolbar toolbar = findViewById(R.id.toolbar);
-        toolbar.setNavigationOnClickListener(v -> finish());
+        toolbar.setNavigationOnClickListener(v -> closeDay());
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() { closeDay(); }
+        });
 
-        load();
+        // onResume loads the cached day once, before the first draw.
         ViewPager2 pager = findViewById(R.id.day_pager);
         pager.setAdapter(adapter);
         Bars.smoothPager(pager);
@@ -61,11 +72,40 @@ public class DayActivity extends AppCompatActivity {
         pager.setCurrentItem(day, false);
     }
 
+    private void readEntryIntent(Intent intent) {
+        openGeneration++;
+        domId = intent.getLongExtra(EXTRA_DOM, 0);
+        widgetEntry = intent.getBooleanExtra(EXTRA_WIDGET, false);
+        selectAddress = widgetEntry;
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        readEntryIntent(intent);
+        // Even if this activity was showing tomorrow or another house, a widget tap means today.
+        ((ViewPager2) findViewById(R.id.day_pager)).setCurrentItem(intent.getIntExtra(EXTRA_DAY, 0), false);
+    }
+
+    private void closeDay() {
+        if (widgetEntry || isTaskRoot()) {
+            startActivity(new Intent(this, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        }
+        finish();
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         Updater.setListener(this::render);
         render();
+        if (widgetEntry && !isFinishing()) {
+            // Keep the normal shared fetch deadline and alarms, without holding up the UI thread.
+            android.content.Context app = getApplicationContext();
+            new Thread(() -> Updater.tickDue(app)).start();
+        }
     }
 
     @Override
@@ -92,6 +132,10 @@ public class DayActivity extends AppCompatActivity {
         if (address == null) {
             finish();
             return;
+        }
+        if (selectAddress) {
+            st.setActiveDom(domId);
+            selectAddress = false;
         }
         sch = Schedule.load(st);
         now = ZonedDateTime.now(Schedule.ZONE);
@@ -123,12 +167,17 @@ public class DayActivity extends AppCompatActivity {
 
     private class DayPage extends RecyclerView.ViewHolder {
         final View content, card;
+        final NestedScrollView scroll;
         final TextView full, summary;
         final HourGridView grid;
         final LinearLayout list;
+        private int boundGeneration = -1, boundDay = -1;
+        private boolean focusPending;
+        private OneShotPreDrawListener focusListener;
 
         DayPage(View v) {
             super(v);
+            scroll = (NestedScrollView) v;
             content = v.findViewById(R.id.day_content);
             card = v.findViewById(R.id.d_card);
             full = v.findViewById(R.id.d_full);
@@ -138,6 +187,13 @@ public class DayActivity extends AppCompatActivity {
         }
 
         void bind(int day) {
+            if (focusListener != null) { focusListener.removeListener(); focusListener = null; }
+            if (boundGeneration != openGeneration || boundDay != day) {
+                boundGeneration = openGeneration;
+                boundDay = day;
+                focusPending = day == 0;
+                scroll.scrollTo(0, 0);
+            }
             Bars.padBottom(content, bottomInset);
             if (address == null || sch == null) return;
             Address a = address;
@@ -156,6 +212,8 @@ public class DayActivity extends AppCompatActivity {
             list.removeAllViews();
             LayoutInflater inf = getLayoutInflater();
             int pad = (int) (8 * getResources().getDisplayMetrics().density);
+            View currentRow = null;
+            int currentLevel = Integer.MIN_VALUE;
             for (DayOutages.Entry entry : entries) {
                 View row = inf.inflate(R.layout.item_period, list, false);
                 row.findViewById(R.id.p_pill).setBackgroundResource(Timeline.pillRes(entry.level));
@@ -168,9 +226,37 @@ public class DayActivity extends AppCompatActivity {
                 if (entry.current) {
                     row.setBackgroundResource(R.drawable.row_now_bg);
                     row.setPadding(pad, pad, pad, pad);
+                    if (day == 0 && entry.level > currentLevel) {
+                        currentRow = row;
+                        currentLevel = entry.level;
+                    }
                 }
                 list.addView(row);
             }
+            if (focusPending) {
+                if (currentRow == null) focusPending = false;
+                else focusCurrent(currentRow);
+            }
+        }
+
+        private void focusCurrent(View row) {
+            int generation = boundGeneration;
+            focusListener = OneShotPreDrawListener.add(scroll, () -> {
+                focusListener = null;
+                if (!focusPending || generation != openGeneration) return;
+                Rect bounds = new Rect(0, 0, row.getWidth(), row.getHeight());
+                ((ViewGroup) content).offsetDescendantRectToMyCoords(row, bounds);
+                int offset = DayScroll.initial(scroll.getHeight(), content.getHeight(),
+                        bounds.top, row.getHeight());
+                applyFocus(generation, offset);
+            });
+        }
+
+        private void applyFocus(int generation, int offset) {
+            focusListener = null;
+            if (!focusPending || generation != openGeneration) return;
+            focusPending = false;
+            scroll.scrollTo(0, offset);
         }
     }
 }

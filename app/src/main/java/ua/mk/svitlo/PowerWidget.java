@@ -46,14 +46,14 @@ public class PowerWidget extends AppWidgetProvider {
         }
     }
 
-    /** MainActivity selects the address and opens today, preserving a useful Back destination. */
+    /** Open the day directly: constructing MainActivity first delays the first visible screen. */
     private static Intent openIntent(Context ctx, long dom) {
-        Intent open = new Intent(ctx, MainActivity.class)
+        Intent open = new Intent(ctx, dom > 0 ? DayActivity.class : MainActivity.class)
                 .setAction("ua.mk.svitlo.OPEN")
-                .putExtra(MainActivity.EXTRA_TODAY, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
                         | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        if (dom > 0) open.putExtra(MainActivity.EXTRA_DOM, dom);
+        if (dom > 0) open.putExtra(DayActivity.EXTRA_DOM, dom)
+                .putExtra(DayActivity.EXTRA_DAY, 0).putExtra(DayActivity.EXTRA_WIDGET, true);
         return open;
     }
 
