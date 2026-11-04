@@ -33,9 +33,11 @@ public class DayActivity extends AppCompatActivity {
     static final String EXTRA_DOM = "dom";
     static final String EXTRA_DAY = "day";   // 0 = today, 1 = tomorrow
     static final String EXTRA_WIDGET = "from_widget";
+    static final String EXTRA_NOTIFICATION = "from_notification";
+    static final String EXTRA_DATE = "date";
 
     private long domId;
-    private boolean widgetEntry, selectAddress;
+    private boolean directEntry, selectAddress;
     private int openGeneration;
     private int bottomInset;
     private final DaysAdapter adapter = new DaysAdapter();
@@ -54,7 +56,7 @@ public class DayActivity extends AppCompatActivity {
             adapter.notifyDataSetChanged();
         });
         readEntryIntent(getIntent());
-        int day = getIntent().getIntExtra(EXTRA_DAY, 0);
+        int day = requestedDay(getIntent());
 
         MaterialToolbar toolbar = findViewById(R.id.toolbar);
         toolbar.setNavigationOnClickListener(v -> closeDay());
@@ -75,8 +77,14 @@ public class DayActivity extends AppCompatActivity {
     private void readEntryIntent(Intent intent) {
         openGeneration++;
         domId = intent.getLongExtra(EXTRA_DOM, 0);
-        widgetEntry = intent.getBooleanExtra(EXTRA_WIDGET, false);
-        selectAddress = widgetEntry;
+        directEntry = intent.getBooleanExtra(EXTRA_WIDGET, false)
+                || intent.getBooleanExtra(EXTRA_NOTIFICATION, false);
+        selectAddress = directEntry;
+    }
+
+    private int requestedDay(Intent intent) {
+        return ScheduleLink.day(intent.getStringExtra(EXTRA_DATE),
+                LocalDate.now(Schedule.ZONE), intent.getIntExtra(EXTRA_DAY, 0));
     }
 
     @Override
@@ -84,12 +92,12 @@ public class DayActivity extends AppCompatActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         readEntryIntent(intent);
-        // Even if this activity was showing tomorrow or another house, a widget tap means today.
-        ((ViewPager2) findViewById(R.id.day_pager)).setCurrentItem(intent.getIntExtra(EXTRA_DAY, 0), false);
+        // A new notification can point to another house/date while this screen is already open.
+        ((ViewPager2) findViewById(R.id.day_pager)).setCurrentItem(requestedDay(intent), false);
     }
 
     private void closeDay() {
-        if (widgetEntry || isTaskRoot()) {
+        if (directEntry || isTaskRoot()) {
             startActivity(new Intent(this, MainActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
         }
@@ -101,7 +109,7 @@ public class DayActivity extends AppCompatActivity {
         super.onResume();
         Updater.setListener(this::render);
         render();
-        if (widgetEntry && !isFinishing()) {
+        if (directEntry && !isFinishing()) {
             // Keep the normal shared fetch deadline and alarms, without holding up the UI thread.
             android.content.Context app = getApplicationContext();
             new Thread(() -> Updater.tickDue(app)).start();

@@ -157,10 +157,10 @@ final class Alerts {
                         && ScheduleNews.relevant(old.optString(kt), t, ni)) {
                     // same key as the earlier one for this day: the new text replaces the old
                     if (open) {
-                        show(ctx, live, endOfToday, Notifier.CH_SCHEDULE, "sch" + a.domId + kt,
+                        showDay(ctx, live, endOfToday, "sch" + a.domId + kt,
                                 a.name + (ScheduleNews.hasOutages(t, ni)
                                         ? ": графік на сьогодні змінився" : ": відключення на сьогодні скасовано"),
-                                Status.restOfDay(t, ni), Status.color(Status.YELLOW));
+                                Status.restOfDay(t, ni), Status.color(Status.YELLOW), a, today);
                         clearDeferred(defer, kt);
                     } else {
                         defer.put("today", kt);
@@ -178,10 +178,10 @@ final class Alerts {
                     if (tell && (isNew || !hmh.equals(old.optString(km)))
                             && ScheduleNews.relevant(old.optString(km), m, 0)) {
                         if (open) {
-                            show(ctx, live, endOfToday + 86400, Notifier.CH_SCHEDULE, "sch" + a.domId + km,
+                            showDay(ctx, live, endOfToday + 86400, "sch" + a.domId + km,
                                     a.name + (!ScheduleNews.hasOutages(m, 0) ? ": відключення на завтра скасовано, "
                                             : isNew ? ": графік на завтра, " : ": змінився графік на завтра, ") + date,
-                                    Status.daySummary(m), Status.color(isNew ? Status.GREEN : Status.YELLOW));
+                                    Status.daySummary(m), Status.color(isNew ? Status.GREEN : Status.YELLOW), a, tomorrow);
                             clearDeferred(defer, km);
                         } else {
                             defer.put("tm", km);
@@ -218,16 +218,16 @@ final class Alerts {
                         String dt = defer.optString("today"), dm = defer.optString("tm");
                         if ((kt.equals(dt) || kt.equals(dm))
                                 && ScheduleNews.relevant(defer.optString("base:" + kt), t, ni)) {   // (yesterday's "tomorrow" is today now)
-                            show(ctx, live, endOfToday, Notifier.CH_SCHEDULE, "sch" + a.domId + kt,
+                            showDay(ctx, live, endOfToday, "sch" + a.domId + kt,
                                     a.name + (!ScheduleNews.hasOutages(t, ni) ? ": відключення на сьогодні скасовано"
                                             : kt.equals(dt) ? ": графік на сьогодні змінився" : ": графік на сьогодні"),
-                                    Status.restOfDay(t, ni), Status.color(Status.YELLOW));
+                                    Status.restOfDay(t, ni), Status.color(Status.YELLOW), a, today);
                         }
                         if (km.equals(dm) && ScheduleNews.relevant(defer.optString("base:" + km), m, 0)) {
-                            show(ctx, live, endOfToday + 86400, Notifier.CH_SCHEDULE, "sch" + a.domId + km,
+                            showDay(ctx, live, endOfToday + 86400, "sch" + a.domId + km,
                                     a.name + (ScheduleNews.hasOutages(m, 0) ? ": графік на завтра, " : ": відключення на завтра скасовано, ")
                                             + tomorrow.format(DateTimeFormatter.ofPattern("dd.MM")),
-                                    Status.daySummary(m), Status.color(Status.GREEN));
+                                    Status.daySummary(m), Status.color(Status.GREEN), a, tomorrow);
                         }
                     }
                     defer = new JSONObject();
@@ -391,8 +391,8 @@ final class Alerts {
         }
         String text = was + Status.restOfDay(t, ni)
                 + (m != null ? "\n\nЗавтра:\n" + Status.daySummary(m) : "");
-        show(ctx, live, endOfToday + 86400, Notifier.CH_SCHEDULE, "q:" + a.domId, title, text,
-                Status.color(Status.YELLOW));
+        showDay(ctx, live, endOfToday + 86400, "q:" + a.domId, title, text,
+                Status.color(Status.YELLOW), a, today);
     }
 
     /** Did any slot from "from" to midnight change? "saved" is Arrays.toString() of the old day. */
@@ -433,6 +433,12 @@ final class Alerts {
     }
 
     /** Shows a notification and remembers until when it stays true. */
+    private static void showDay(Context ctx, JSONObject live, long untilSec, String key,
+                                String title, String text, int color, Address address, LocalDate date) throws JSONException {
+        Notifier.showDay(ctx, key, title, text, color, address.domId, date);
+        live.put(key, untilSec);
+    }
+
     private static void show(Context ctx, JSONObject live, long untilSec, String channel, String key,
                              String title, String text, int color) throws JSONException {
         Notifier.show(ctx, channel, key, title, text, color);

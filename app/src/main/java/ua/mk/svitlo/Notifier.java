@@ -62,6 +62,21 @@ final class Notifier {
         post(ctx, channel, key, title, text, color, pi);
     }
 
+    static void showDay(Context ctx, String key, String title, String text, int color,
+                        long dom, java.time.LocalDate date) {
+        Intent open = new Intent(ctx, DayActivity.class)
+                .setData(Uri.parse(ScheduleLink.identity(dom, date)))
+                .putExtra(DayActivity.EXTRA_DOM, dom)
+                .putExtra(DayActivity.EXTRA_DATE, date.toString())
+                .putExtra(DayActivity.EXTRA_NOTIFICATION, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        // Intent extras alone do not distinguish PendingIntents: keep every address/date independent.
+        PendingIntent pi = PendingIntent.getActivity(ctx, 0, open,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        post(ctx, CH_SCHEDULE, key, title, text, color, pi);
+    }
+
     static void showUpdate(Context ctx, int versionCode) {
         Intent dl = new Intent(ctx, UpdateReceiver.class).setAction(AppUpdate.ACTION_DOWNLOAD);
         PendingIntent pi = PendingIntent.getBroadcast(ctx, 5, dl,

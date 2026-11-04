@@ -231,13 +231,15 @@ public class PowerWidget extends AppWidgetProvider {
         String detail = s.detail;
         float detailMax = 19 * k;
         if (!Fit.fits(ctx, detail, detailMax * 0.85f, inner, true, 1)) detail = s.line1;
-        float detailSize = Fit.size(ctx, detail, detailMax, 14 * k, inner, true, 1);
-        int detailLines = 1;
+        // Only the all-clear summary wraps; keep the established event/countdown layout.
+        boolean daySummary = s.level == Status.GREEN && s.shown == 1;
+        int detailLines = daySummary && !Fit.fits(ctx, detail, detailMax, inner, true, 1) ? 2 : 1;
+        float detailSize = Fit.size(ctx, detail, detailMax, 14 * k, inner, true, detailLines);
         if (legacyMiui()) {
             detailSize = detailMax;
             detailLines = 3;
-            v.setInt(R.id.w_detail, "setMaxLines", detailLines);
         }
+        v.setInt(R.id.w_detail, "setMaxLines", detailLines);
         v.setTextViewText(R.id.w_detail, detail);
         size(v, R.id.w_detail, detailSize);
 
