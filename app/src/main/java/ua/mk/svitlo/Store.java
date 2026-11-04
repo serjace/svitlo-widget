@@ -19,6 +19,7 @@ import java.util.List;
 final class Store {
     private static final Object FETCH_LOCK = new Object();
     static final String F_BEFORE = "n_before";
+    static final String F_POSSIBLE = "n_possible";
     static final String F_RETURN = "n_return";
     static final String F_EMERGENCY = "n_emerg";
     static final String F_SCHEDULE = "n_sched";

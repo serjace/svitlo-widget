@@ -283,10 +283,7 @@ final class Status {
             shown = 1;
             String l;
             if (level == GREEN) {
-                // were there outages (or possible ones) earlier today?
-                boolean earlier = false;
-                for (int k = 0; k < nowIdx && k < 48; k++) if (c[k] >= Schedule.PROBABLY) earlier = true;
-                l = earlier ? "Сьогодні відключень більше немає" : "Сьогодні відключень не заплановано";
+                l = "До кінця доби відключень не заплановано";
             } else {
                 l = level == UNKNOWN ? "" : "до " + at(cur[1]);
             }

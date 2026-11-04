@@ -1,6 +1,8 @@
 package ua.mk.svitlo;
 
 import android.content.ActivityNotFoundException;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.os.Build;
@@ -162,9 +164,13 @@ public class SettingsActivity extends AppCompatActivity {
 
         Store st = new Store(this);
         bindSwitch(R.id.sw_before, Store.F_BEFORE, st);
+        bindSwitch(R.id.sw_possible, Store.F_POSSIBLE, st);
+        findViewById(R.id.sw_possible).setEnabled(st.flag(Store.F_BEFORE));
         bindSwitch(R.id.sw_return, Store.F_RETURN, st);
         bindSwitch(R.id.sw_emergency, Store.F_EMERGENCY, st);
         bindSwitch(R.id.sw_schedule, Store.F_SCHEDULE, st);
+        findViewById(R.id.btn_test_notification).setOnClickListener(v -> chooseNotificationChannel(true));
+        findViewById(R.id.btn_notification_settings).setOnClickListener(v -> chooseNotificationChannel(false));
 
         // Widget text size: drop-down list
         MaterialAutoCompleteTextView ws = findViewById(R.id.ac_wscale);
@@ -269,8 +275,63 @@ public class SettingsActivity extends AppCompatActivity {
         sw.setChecked(st.flag(key));
         sw.setOnCheckedChangeListener((b, isChecked) -> {
             new Store(this).setFlag(key, isChecked);
+            if (Store.F_BEFORE.equals(key)) findViewById(R.id.sw_possible).setEnabled(isChecked);
             runTick();
         });
+    }
+
+    private void chooseNotificationChannel(boolean test) {
+        String[] channels = {Notifier.CH_OUTAGE, Notifier.CH_SCHEDULE};
+        String[] names = {"Відключення світла", "Зміни графіка і черги"};
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(test ? "Перевірити сповіщення" : "Налаштувати сповіщення")
+                .setItems(names, (dialog, index) -> {
+                    if (test) testNotification(channels[index], names[index]);
+                    else openNotificationSettings(channels[index]);
+                }).show();
+    }
+
+    private void testNotification(String channelId, String name) {
+        Notifier.createChannels(this);
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        NotificationChannel channel = nm.getNotificationChannel(channelId);
+        boolean allowed = nm.areNotificationsEnabled() && channel != null
+                && channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
+        String status = !allowed ? "Сповіщення вимкнені."
+                : channel.getImportance() < NotificationManager.IMPORTANCE_HIGH
+                ? "Для цієї категорії спливний банер вимкнений."
+                : "Категорія має високу важливість. Показ банера також залежить від налаштувань телефона.";
+        if (allowed && channel.getSound() == null) status += "\nЗвук цієї категорії вимкнений.";
+        if (nm.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_ALL) {
+            status += "\nУвімкнений режим «Не турбувати» може обмежувати сповіщення.";
+        }
+        new MaterialAlertDialogBuilder(this).setTitle(name)
+                .setMessage(status + "\n\nПісля натискання тест надійде приблизно через 5 секунд. "
+                        + "Можна перейти в інший застосунок або заблокувати екран.\n\n"
+                        + "У системних налаштуваннях перевірте «Спливати на екрані». "
+                        + "Увімкнення погашеного екрана й точність часу тесту залежать від телефона.")
+                .setPositiveButton(allowed ? "Тест через 5 с" : "Увімкнути", (dialog, which) -> {
+                    if (!allowed) { openNotificationSettings(channelId); return; }
+                    if (!Notifier.scheduleTest(this, channelId)) {
+                        android.widget.Toast.makeText(this, "Не вдалося запланувати тест",
+                                android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNeutralButton("Налаштувати", (dialog, which) -> openNotificationSettings(channelId))
+                .setNegativeButton("Закрити", null).show();
+    }
+
+    private void openNotificationSettings(String channelId) {
+        Notifier.createChannels(this);
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        Intent intent = nm != null && nm.areNotificationsEnabled()
+                ? new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
+                : new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+        intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+        try { startActivity(intent); }
+        catch (ActivityNotFoundException e) { openAppDetails(this); }
     }
 
     private void runTick() {

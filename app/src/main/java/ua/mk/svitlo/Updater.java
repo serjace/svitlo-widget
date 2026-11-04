@@ -255,13 +255,10 @@ final class Updater {
                     }
                 }
                 if (warn && a.notify) {
-                    for (int j = ni + 1; j < 96 && c[j] >= 0; j++) {
-                        if (c[j] >= Schedule.OFF && c[j - 1] < Schedule.OFF) {
-                            if (!a.notifyAllowed(Status.timeOf(today, j))) break;   // outside its hours
-                            ZonedDateTime w = Status.timeOf(today, j).minusMinutes(lead);
-                            if (w.isAfter(now) && w.isBefore(next)) next = w;
-                            break;
-                        }
+                    int j = BeforeWarning.nextStart(c, ni, st.flag(Store.F_POSSIBLE));
+                    if (j >= 0 && a.notifyAllowed(Status.timeOf(today, j))) {
+                        ZonedDateTime w = Status.timeOf(today, j).minusMinutes(lead);
+                        if (w.isAfter(now) && w.isBefore(next)) next = w;
                     }
                 }
             }

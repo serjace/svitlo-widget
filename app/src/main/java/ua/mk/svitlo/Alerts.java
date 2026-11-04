@@ -52,7 +52,8 @@ final class Alerts {
             // Outdated ones are removed, so only what is still true stays in the shade.
             JSONObject live = ns.optJSONObject("live");
             if (live == null) live = new JSONObject();
-            Set<String> starts = outageStarts(c, today);
+            boolean possible = st.flag(Store.F_POSSIBLE);
+            Set<String> starts = outageStarts(c, today, possible);
             // emergencies registered on www.energy.mk.ua that are going on now
             List<Works.Work> works = sch.works(a.domId);
             Works.Work emNow = Works.now(works, Works.EMERGENCY, nowSec);
@@ -243,28 +244,23 @@ final class Alerts {
             if (on && !first && a.gpvId > 0 && emNow == null) {
                 if (st.flag(Store.F_BEFORE)) {
                     int lead = st.lead();
-                    for (int j = ni + 1; j < 96 && c[j] >= 0; j++) {
-                        if (c[j] >= Schedule.OFF && c[j - 1] < Schedule.OFF) {
-                            ZonedDateTime start = Status.timeOf(today, j);
-                            long secs = Duration.between(now, start).getSeconds();
-                            long mins = (secs + 59) / 60;
-                            if (mins <= lead && a.notifyAllowed(start)) {
-                                String key = "pre:" + a.domId + ":" + start.toEpochSecond();
-                                if (!st.wasSent(key)) {
-                                    st.markSent(key);
-                                    int end = Status.runEnd(c, j, Schedule.OFF, Schedule.SURE_OFF);
-                                    String text = "Світла не буде з " + Status.at(j) + " до " + Status.at(end);
-                                    if (end < 96 && c[end] == Schedule.PROBABLY) {
-                                        text += ", потім можливі відключення до "
-                                                + Status.hm(Status.runEnd(c, end, Schedule.PROBABLY, Schedule.PROBABLY));
-                                    }
-                                    // gone once the outage starts (or if it leaves the schedule)
-                                    show(ctx, live, start.toEpochSecond(), Notifier.CH_OUTAGE, key,
-                                            a.name + ": через " + mins + " хв вимкнуть світло",
-                                            text + ".", Status.color(Status.RED));
-                                }
+                    int j = BeforeWarning.nextStart(c, ni, possible);
+                    if (j >= 0) {
+                        ZonedDateTime start = Status.timeOf(today, j);
+                        long secs = Duration.between(now, start).getSeconds();
+                        long mins = (secs + 59) / 60;
+                        if (mins <= lead && a.notifyAllowed(start)) {
+                            String key = "pre:" + a.domId + ":" + start.toEpochSecond();
+                            if (!st.wasSent(key)) {
+                                st.markSent(key);
+                                boolean maybe = c[j] == Schedule.PROBABLY;
+                                // gone once the outage starts (or if it leaves the schedule)
+                                show(ctx, live, start.toEpochSecond(), Notifier.CH_OUTAGE, key,
+                                        a.name + ": через " + mins + (maybe
+                                                ? " хв можливе відключення" : " хв вимкнуть світло"),
+                                        BeforeWarning.text(c, j, possible),
+                                        Status.color(maybe ? Status.YELLOW : Status.RED));
                             }
-                            break;
                         }
                     }
                 }
@@ -450,10 +446,10 @@ final class Alerts {
     }
 
     /** Start times (epoch seconds, as text) of the outages in today + tomorrow. */
-    private static Set<String> outageStarts(int[] c, LocalDate today) {
+    private static Set<String> outageStarts(int[] c, LocalDate today, boolean possible) {
         Set<String> r = new HashSet<>();
         for (int j = 1; j < c.length; j++) {
-            if (c[j] >= Schedule.OFF && c[j - 1] < Schedule.OFF) {
+            if (BeforeWarning.starts(c, j, possible)) {
                 r.add(String.valueOf(Status.timeOf(today, j).toEpochSecond()));
             }
         }

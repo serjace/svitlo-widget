@@ -32,7 +32,7 @@ public class StatusTest {
         Schedule s = schedule(new int[48], tomorrow);
         Status result = Status.compute(s, address(), day.atTime(22, 0).atZone(Schedule.ZONE));
         assertEquals(Status.GREEN, result.level);
-        assertEquals("Сьогодні відключень не заплановано", result.line1);
+        assertEquals("До кінця доби відключень не заплановано", result.line1);
         assertTrue(result.upcoming(10).isEmpty());
         assertTrue(result.after(10).isEmpty());
         for (int[] p : result.next) assertTrue(p[1] <= 48);
@@ -43,6 +43,18 @@ public class StatusTest {
                 day.plusDays(1).atStartOfDay(Schedule.ZONE));
         assertEquals(Status.RED, result.level);
         assertTrue(result.line1.contains("04:00"));
+    }
+
+    @Test public void greenWidgetDescribesOnlyRestOfDayAfterEarlierEmergency() {
+        Schedule s = schedule(new int[48], null);
+        Works.Work emergency = work(day, 2, day, 3);
+        emergency.type = Works.EMERGENCY;
+        s.works.put(1L, Collections.singletonList(emergency));
+        Status result = Status.compute(s, address(), day.atTime(7, 27).atZone(Schedule.ZONE));
+        assertEquals(Status.GREEN, result.level);
+        assertEquals("До кінця доби відключень не заплановано", result.detail);
+        assertTrue(DayOutages.entries(s, address(), day, day.atTime(7, 27).atZone(Schedule.ZONE))
+                .stream().anyMatch(entry -> entry.label.startsWith("Аварійне відключення") && entry.past));
     }
     @Test public void missingTodayIsNeverGreenEvenWhenTomorrowExists() {
         Status result = Status.compute(schedule(null, new int[48]), address(), day.atTime(12, 0).atZone(Schedule.ZONE));

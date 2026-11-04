@@ -2,6 +2,7 @@ package ua.mk.svitlo;
 
 import android.Manifest;
 import android.app.Notification;
+import android.app.AlarmManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -17,6 +18,7 @@ final class Notifier {
     static final String CH_OUTAGE = "outages_v2";
     static final String CH_SCHEDULE = "schedule_v2";
     static final String CH_UPDATE = "updates";
+    static final String ACTION_TEST = "ua.mk.svitlo.TEST_NOTIFICATION";
     private static final String KEY_UPDATE = "app-update";
 
     private Notifier() {}
@@ -66,6 +68,33 @@ final class Notifier {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         post(ctx, CH_UPDATE, KEY_UPDATE, "Доступна нова версія 1.0." + versionCode,
                 "Торкніться, щоб завантажити і встановити оновлення", 0xFF3A5BA9, pi);
+    }
+
+    /** Use the real channel: a separate test channel would hide the user's banner settings. */
+    static void showTest(Context ctx, String channel) {
+        show(ctx, channel, "test:" + channel + ":" + System.currentTimeMillis(),
+                "Світло: перевірка сповіщень",
+                "Це тестове повідомлення. Якщо звук є, а банера немає — перевірте «Спливати на екрані» "
+                        + "в налаштуваннях цієї категорії сповіщень.", Status.color(Status.YELLOW));
+    }
+
+    static boolean scheduleTest(Context ctx, String channel) {
+        AlarmManager alarms = ctx.getSystemService(AlarmManager.class);
+        if (alarms == null) return false;
+        PendingIntent test = PendingIntent.getBroadcast(ctx, CH_OUTAGE.equals(channel) ? 3 : 4,
+                new Intent(ctx, AlarmReceiver.class).setAction(ACTION_TEST).putExtra("channel", channel),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        long at = System.currentTimeMillis() + 5_000;
+        try {
+            if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
+                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, test);
+            } else {
+                alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, test);
+            }
+        } catch (SecurityException e) {
+            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, test);
+        }
+        return true;
     }
 
     static void showInstall(Context ctx, Intent install) {

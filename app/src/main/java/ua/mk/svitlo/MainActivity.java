@@ -378,7 +378,7 @@ public class MainActivity extends AppCompatActivity {
 
     private class Page extends RecyclerView.ViewHolder {
         final View addrBox, cardNext;
-        final MaterialButton btnAddFirst, todayButton, tomorrowButton;
+        final MaterialButton btnAddFirst, tomorrowButton;
         final TextView addrName, addrFull, mUpdated, mQueues;
         final LinearLayout mNext;
         final View content;
@@ -395,7 +395,6 @@ public class MainActivity extends AppCompatActivity {
             btnAddFirst = v.findViewById(R.id.btn_add_first);
             cardNext = v.findViewById(R.id.card_next);
             mNext = v.findViewById(R.id.m_next);
-            todayButton = v.findViewById(R.id.btn_today);
             tomorrowButton = v.findViewById(R.id.btn_tomorrow);
             mUpdated = v.findViewById(R.id.m_updated);
             mQueues = v.findViewById(R.id.m_queues);
@@ -461,9 +460,8 @@ public class MainActivity extends AppCompatActivity {
                     mNext.addView(row);
                 }
             }
-            todayButton.setVisibility(a == null ? View.GONE : View.VISIBLE);
             tomorrowButton.setVisibility(a == null ? View.GONE : View.VISIBLE);
-            todayButton.setOnClickListener(a == null ? null : x -> openDay(a, 0));
+            cardNext.setOnClickListener(a == null ? null : x -> openDay(a, 0));
             tomorrowButton.setOnClickListener(a == null ? null : x -> openDay(a, 1));
             mUpdated.setText(refreshing ? "Оновлення…" : updated);
             mUpdated.setVisibility(a == null ? View.GONE : View.VISIBLE);

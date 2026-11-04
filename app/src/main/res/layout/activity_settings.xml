@@ -202,6 +202,14 @@
                     </ua.mk.svitlo.AdaptiveToggleGroup>
 
                     <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/sw_possible"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="56dp"
+                        android:text="Також про можливі відключення"
+                        android:textSize="18sp" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/sw_return"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -224,6 +232,27 @@
                         android:minHeight="56dp"
                         android:text="Зміни графіка, черги і графік на завтра"
                         android:textSize="18sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_test_notification"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="56dp"
+                        android:layout_marginTop="12dp"
+                        android:text="Перевірити сповіщення"
+                        android:textAllCaps="false"
+                        android:textSize="17sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_notification_settings"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
+                        android:text="Налаштувати банери і звук"
+                        android:textAllCaps="false"
+                        android:textSize="16sp" />
 
                     <TextView
                         android:layout_width="match_parent"

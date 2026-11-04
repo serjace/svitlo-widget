@@ -8,6 +8,13 @@ import android.content.Intent;
 public class AlarmReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context ctx, Intent intent) {
+        if (Notifier.ACTION_TEST.equals(intent.getAction())) {
+            String channel = intent.getStringExtra("channel");
+            if (Notifier.CH_OUTAGE.equals(channel) || Notifier.CH_SCHEDULE.equals(channel)) {
+                Notifier.showTest(ctx, channel);
+            }
+            return;
+        }
         final PendingResult pr = goAsync();
         final Context app = ctx.getApplicationContext();
         new Thread(() -> {
