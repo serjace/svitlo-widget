@@ -45,6 +45,7 @@ public class MainActivity extends AppCompatActivity {
     /** Opens the app on this address (used by widgets). */
     static final String EXTRA_DOM = "open_dom";
     static final String EXTRA_TODAY = "open_today";
+    private static final int HOME_PERIODS = 5;
 
     private View cardUpdate;
     private ViewPager2 pager;
@@ -387,7 +388,7 @@ public class MainActivity extends AppCompatActivity {
 
     private class Page extends RecyclerView.ViewHolder {
         final View addrBox, cardNext;
-        final MaterialButton btnAddFirst, tomorrowButton;
+        final MaterialButton btnAddFirst, tomorrowButton, fullDayButton;
         final TextView addrName, addrFull, mUpdated, mQueues;
         final LinearLayout mNext;
         final View content;
@@ -405,6 +406,7 @@ public class MainActivity extends AppCompatActivity {
             cardNext = v.findViewById(R.id.card_next);
             mNext = v.findViewById(R.id.m_next);
             tomorrowButton = v.findViewById(R.id.btn_tomorrow);
+            fullDayButton = v.findViewById(R.id.btn_full_today);
             mUpdated = v.findViewById(R.id.m_updated);
             mQueues = v.findViewById(R.id.m_queues);
         }
@@ -446,9 +448,11 @@ public class MainActivity extends AppCompatActivity {
 
             cardNext.setVisibility(a == null ? View.GONE : View.VISIBLE);
             mNext.removeAllViews();
+            List<int[]> periods = s.remaining();
             if (a != null) {
                 LayoutInflater inf = getLayoutInflater();
-                for (int[] period : s.remaining()) {
+                for (int i = 0; i < Math.min(HOME_PERIODS, periods.size()); i++) {
+                    int[] period = periods.get(i);
                     boolean current = period[0] == s.nowIdx;
                     View row = inf.inflate(R.layout.item_period, mNext, false);
                     row.findViewById(R.id.p_pill).setBackgroundResource(Timeline.pillRes(period[2]));
@@ -469,6 +473,8 @@ public class MainActivity extends AppCompatActivity {
                     mNext.addView(row);
                 }
             }
+            fullDayButton.setVisibility(a != null && periods.size() > HOME_PERIODS ? View.VISIBLE : View.GONE);
+            fullDayButton.setOnClickListener(a == null ? null : x -> openDay(a, 0));
             tomorrowButton.setVisibility(a == null ? View.GONE : View.VISIBLE);
             cardNext.setOnClickListener(a == null ? null : x -> openDay(a, 0));
             tomorrowButton.setOnClickListener(a == null ? null : x -> openDay(a, 1));
