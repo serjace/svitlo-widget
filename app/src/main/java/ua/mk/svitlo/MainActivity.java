@@ -44,6 +44,7 @@ public class MainActivity extends AppCompatActivity {
 
     /** Opens the app on this address (used by widgets). */
     static final String EXTRA_DOM = "open_dom";
+    static final String EXTRA_TODAY = "open_today";
 
     private View cardUpdate;
     private ViewPager2 pager;
@@ -74,7 +75,7 @@ public class MainActivity extends AppCompatActivity {
             navInset = bottom;
             adapter.notifyDataSetChanged();
         });
-        openFromIntent(getIntent());
+        Address dayToOpen = openFromIntent(getIntent());
         cardUpdate = findViewById(R.id.card_update);
         pager = findViewById(R.id.pager);
         pager.setAdapter(adapter);
@@ -157,6 +158,7 @@ public class MainActivity extends AppCompatActivity {
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         }
+        if (dayToOpen != null) openDay(dayToOpen, 0);
     }
 
     /** A widget was tapped: show that widget's address. */
@@ -164,17 +166,24 @@ public class MainActivity extends AppCompatActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        openFromIntent(intent);
+        Address dayToOpen = openFromIntent(intent);
         render();
         PowerWidget.redrawAll(this);
+        if (dayToOpen != null) openDay(dayToOpen, 0);
     }
 
-    private void openFromIntent(Intent intent) {
+    /** Select before rendering; consume navigation extras so Back/recreation cannot reopen the day. */
+    private Address openFromIntent(Intent intent) {
         long dom = intent == null ? 0 : intent.getLongExtra(EXTRA_DOM, 0);
-        if (dom <= 0) return;
+        boolean today = intent != null && intent.getBooleanExtra(EXTRA_TODAY, false);
+        if (intent != null) intent.removeExtra(EXTRA_TODAY);
+        if (dom <= 0) return null;
         intent.removeExtra(EXTRA_DOM);
         Store st = new Store(this);
-        if (st.find(dom) != null) st.setActiveDom(dom);
+        Address address = st.find(dom);
+        if (address == null) return null;
+        st.setActiveDom(dom);
+        return today ? address : null;
     }
 
     @Override

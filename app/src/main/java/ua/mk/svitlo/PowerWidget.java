@@ -21,7 +21,7 @@ import java.util.List;
 /**
  * The big 4×2 widget (SmallWidget reuses this for the square one).
  * Background colour = status. Widgets share the app's selected address.
- * ⇄ switches that selection. Tapping opens the app on that address.
+ * ⇄ switches that selection. Tapping opens today's full schedule for that address.
  */
 public class PowerWidget extends AppWidgetProvider {
     static final String ACTION_SWITCH = "ua.mk.svitlo.SWITCH";
@@ -46,10 +46,11 @@ public class PowerWidget extends AppWidgetProvider {
         }
     }
 
-    /** Opens the app on this address. */
+    /** MainActivity selects the address and opens today, preserving a useful Back destination. */
     private static Intent openIntent(Context ctx, long dom) {
         Intent open = new Intent(ctx, MainActivity.class)
                 .setAction("ua.mk.svitlo.OPEN")
+                .putExtra(MainActivity.EXTRA_TODAY, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
                         | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         if (dom > 0) open.putExtra(MainActivity.EXTRA_DOM, dom);
@@ -288,7 +289,10 @@ public class PowerWidget extends AppWidgetProvider {
     private static void accessibleText(Context ctx, RemoteViews v, Status s, String place, float k,
                                        float inner, float nameW, int height, boolean small) {
         boolean legacy = legacyMiui();
-        float name = Fit.size(ctx, place, scaled(ctx, (small ? 16 : 18) * k), 13, nameW, true, 1);
+        // Older MIUI's large system font used to overwhelm the explicit widget size setting.
+        // Keep that setting in measured DP there; other launchers retain system SP scaling.
+        float nameWanted = (small ? 16 : 18) * k;
+        float name = Fit.size(ctx, place, legacy ? nameWanted : scaled(ctx, nameWanted), 13, nameW, true, 1);
         size(v, R.id.w_address, name);
         float header = Math.max(small ? 32 : 34, Fit.lineDp(name));
         if (!legacy && height > 0 && height < 100) {
@@ -302,38 +306,35 @@ public class PowerWidget extends AppWidgetProvider {
         }
 
         String title = s.title;
-        float desired = scaled(ctx, (small ? 26 : 31) * k);
+        float desired = (small ? 26 : 31) * k;
+        if (!legacy) desired = scaled(ctx, desired);
         int maxLines = legacy ? 2 : (available < 100 ? 1 : 2);
         if (s.work != null && s.work.emergency() && !Fit.fits(ctx, title, desired, inner, true, maxLines)) {
             title = "Аварія";
         }
         int titleLines = Fit.fits(ctx, title, desired, inner, true, 1) ? 1 : maxLines;
         float titleMax = Math.min(desired, Math.max(12, (available * 0.55f / titleLines - 1) / 1.18f));
-        if (legacy) titleMax = desired;
         float titleSize = Fit.size(ctx, title, titleMax, Math.min(18, titleMax), inner, true, titleLines);
         v.setInt(R.id.w_status, "setMaxLines", titleLines);
         v.setTextViewText(R.id.w_status, title);
         size(v, R.id.w_status, titleSize);
 
         String detail = small ? s.shortDetail : s.line1;
-        float detailWanted = scaled(ctx, 19 * k);
-        if (!Fit.fits(ctx, detail, detailWanted, inner, true, maxLines)) detail = s.shortDetail;
-        int detailLines = Fit.fits(ctx, detail, detailWanted, inner, true, 1) ? 1 : maxLines;
+        float detailWanted = legacy ? 19 * k : scaled(ctx, 19 * k);
+        int detailLimit = legacy ? 3 : maxLines;
+        if (!Fit.fits(ctx, detail, detailWanted, inner, true, detailLimit)) detail = s.shortDetail;
+        int detailLines = Fit.fits(ctx, detail, detailWanted, inner, true, 1) ? 1 : detailLimit;
+        if (legacy && detailLines == 3 && Fit.fits(ctx, detail, detailWanted, inner, true, 2)) detailLines = 2;
         float usedTitle = titleLines * Fit.lineDp(titleSize);
         float detailMax = Math.min(detailWanted,
                 Math.max(12, ((available - usedTitle) / detailLines - 1) / 1.18f));
         float detailSize = Fit.size(ctx, detail, detailMax, Math.min(14, detailMax), inner, true, detailLines);
-        if (legacy) {
-            detail = small ? s.shortDetail : s.line1;
-            detailLines = 3;
-            detailSize = detailWanted;
-        }
         v.setInt(R.id.w_detail, "setMaxLines", detailLines);
         v.setTextViewText(R.id.w_detail, detail);
         size(v, R.id.w_detail, detailSize);
         v.setContentDescription(R.id.w_root, place + ". " + s.title + ". " + s.line1 + ". " + s.line2);
         float left = available - usedTitle - detailLines * Fit.lineDp(detailSize) - 4;
-        float rowSize = scaled(ctx, 17 * k);
+        float rowSize = legacy ? 17 * k : scaled(ctx, 17 * k);
         if (small) {
             smallNext(ctx, v, s, inner, left, rowSize);
             return;

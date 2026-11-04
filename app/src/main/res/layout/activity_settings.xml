@@ -83,6 +83,7 @@
                 style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
                 android:layout_marginTop="8dp"
                 android:text="Додати адресу"
                 android:textSize="17sp"
@@ -111,6 +112,7 @@
                 style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
                 android:layout_marginTop="8dp"
                 android:text="Поділитися"
                 android:textSize="17sp"
@@ -206,7 +208,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:minHeight="56dp"
-                        android:text="Також про можливі відключення"
+                        android:text="Можливі відключення"
                         android:textSize="18sp" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
@@ -464,7 +466,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:text="Утримуйте палець на порожньому місці головного екрана → «Віджети» → «Світло». Є два розміри: великий (4×2) і квадратний (2×2). Віджети й застосунок показують спільну обрану адресу.&#10;&#10;Колір віджета показує статус: зелений — світло є, жовтий — можливе відключення, червоний — світла немає.&#10;&#10;Якщо розтягнути великий віджет, він покаже більше найближчих годин.&#10;&#10;Щоб перемкнути адресу на віджеті (Дім ⇄ Робота), торкніться значка ⇄ вгорі віджета. Торкання решти віджета відкриває застосунок на цій адресі.&#10;&#10;Дані на віджеті оновлюються за вибраним інтервалом; типово — приблизно раз на 30 хвилин. Статус і час до відключення змінюються за вже завантаженим розкладом."
+                        android:text="Утримуйте палець на порожньому місці головного екрана → «Віджети» → «Світло». Є два розміри: великий (4×2) і квадратний (2×2). Віджети й застосунок показують спільну обрану адресу.&#10;&#10;Колір віджета показує статус: зелений — світло є, жовтий — можливе відключення, червоний — світла немає.&#10;&#10;Якщо розтягнути великий віджет, він покаже більше найближчих годин.&#10;&#10;Щоб перемкнути адресу на віджеті (Дім ⇄ Робота), торкніться значка ⇄ вгорі віджета. Торкання решти віджета відкриває повний розклад сьогодні для цієї адреси.&#10;&#10;Дані на віджеті оновлюються за вибраним інтервалом; типово — приблизно раз на 30 хвилин. Статус і час до відключення змінюються за вже завантаженим розкладом."
                         android:textColor="?attr/colorOnSurface"
                         android:textSize="16sp" />
                 </LinearLayout>
