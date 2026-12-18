@@ -206,14 +206,17 @@ public class DayActivity extends AppCompatActivity {
             if (address == null || sch == null) return;
             Address a = address;
             LocalDate date = now.toLocalDate().plusDays(day);
-            full.setText(a.full + (a.gpvId > 0 ? " · черга " + a.gpvName : ""));
+            full.setText(a.full + (a.queueId() > 0 ? " · черга " + a.queueName() + a.note() : ""));
 
             java.util.List<DayOutages.Entry> entries = DayOutages.entries(sch, a, date, now);
-            int[] slots = a.gpvId > 0 ? sch.slots(date, a.gpvId) : null;
+            int[] slots = a.queueId() > 0 ? sch.slots(date, a.queueId()) : null;
             if (slots == null) slots = Works.knownDay(sch.works(a.domId), date, now);
             else slots = Works.paint(slots, sch.works(a.domId), date, now);
-            summary.setText(entries.isEmpty() ? DayOutages.emptyText(sch, a, date) : "");
-            summary.setVisibility(entries.isEmpty() ? View.VISIBLE : View.GONE);
+            boolean risk = slots != null && !Status.runs(slots, Schedule.RISK, Schedule.RISK).isEmpty();
+            summary.setTextSize(entries.isEmpty() ? 21 : 14);
+            summary.setText(entries.isEmpty() ? DayOutages.emptyText(sch, a, date)
+                    : "Світло-жовтий · відключення можливе за посилення обмежень\nПомаранчевий · світло можливе");
+            summary.setVisibility(entries.isEmpty() || risk ? View.VISIBLE : View.GONE);
             grid.setVisibility(slots == null ? View.GONE : View.VISIBLE);
             if (slots != null) grid.setData(slots, day == 0 ? now.getHour() : -1);
             card.setVisibility(entries.isEmpty() ? View.GONE : View.VISIBLE);

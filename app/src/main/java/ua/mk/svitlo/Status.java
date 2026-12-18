@@ -38,6 +38,7 @@ final class Status {
     static int color(int level) {
         switch (level) {
             case GREEN: return 0xFF2E7D32;
+            case Timeline.RISK: return 0xFFE5CB33;
             case YELLOW: return 0xFFE0A800;
             case RED: return 0xFFD32F2F;
             default: return 0xFF9E9E9E;
@@ -81,9 +82,9 @@ final class Status {
     static int[] combined(Schedule sch, Address a, LocalDate today) {
         int[] r = new int[96];
         LocalDate tomorrow = today.plusDays(1);
-        int[] t = a.gpvId > 0 ? sch.slots(today, a.gpvId) : null;
+        int[] t = a.queueId() > 0 ? sch.slots(today, a.queueId()) : null;
         int[] m = null;
-        if (sch.hasDay(tomorrow)) m = a.gpvId > 0 ? sch.slots(tomorrow, a.gpvId) : new int[48];
+        if (sch.hasDay(tomorrow)) m = a.queueId() > 0 ? sch.slots(tomorrow, a.queueId()) : new int[48];
         for (int i = 0; i < 48; i++) {
             r[i] = t != null ? t[i] : -1;
             r[48 + i] = m != null ? m[i] : -1;
@@ -115,11 +116,20 @@ final class Status {
     }
 
     /** One-day summary used in notifications and in the app. */
+    static String extras(int[] slots) {
+        StringBuilder result = new StringBuilder();
+        for (int state : new int[]{Schedule.RISK, -1}) {
+            List<int[]> spans = runs(slots, state, state);
+            if (!spans.isEmpty()) result.append("\n").append(Timeline.name(state)).append(": ").append(joinRanges(spans));
+        }
+        return result.toString();
+    }
+
     static String describeDay(int[] slots) {
         List<int[]> off = runs(slots, Schedule.OFF, Schedule.SURE_OFF);
         List<int[]> maybe = runs(slots, Schedule.PROBABLY, Schedule.PROBABLY);
         StringBuilder b = new StringBuilder();
-        if (off.isEmpty()) {
+        if (off.isEmpty() && !runs(slots,-1,-1).isEmpty()) { b.append("Графік неповний"); } else if (off.isEmpty()) {
             b.append("Відключень за графіком немає");
         } else {
             b.append("Відключення: ");
@@ -129,13 +139,13 @@ final class Status {
             }
         }
         if (!maybe.isEmpty()) {
-            b.append("\nМожливі: ");
+            b.append("\nСвітло можливе: ");
             for (int i = 0; i < maybe.size(); i++) {
                 if (i > 0) b.append(", ");
                 b.append(range(maybe.get(i)[0], maybe.get(i)[1]));
             }
         }
-        return b.toString();
+        return (b.toString() + extras(slots)).trim();
     }
 
     /** Periods after the current one (the current one is already shown big). */
@@ -156,7 +166,7 @@ final class Status {
         for (int[] period : next) {
             if (period[0] >= 48 || (period[1] >= 0 && period[1] <= nowIdx)) continue;
             boolean current = period[0] <= nowIdx;
-            if (!current && period[2] == UNKNOWN) continue;
+            if (!current && period[2] == UNKNOWN && period[1] >= 48) continue;
             int[] row = period.clone();
             row[0] = Math.max(nowIdx, row[0]);
             if (row[1] > 48) row[1] = 48;
@@ -198,10 +208,10 @@ final class Status {
         List<int[]> off = runs(slots, Schedule.OFF, Schedule.SURE_OFF);
         List<int[]> maybe = runs(slots, Schedule.PROBABLY, Schedule.PROBABLY);
         StringBuilder b = new StringBuilder();
-        if (off.isEmpty()) b.append("Відключень не заплановано");
+        if (off.isEmpty()) b.append(runs(slots,-1,-1).isEmpty() ? "Відключень не заплановано" : "Графік неповний");
         else b.append("Світло відсутнє:\n").append(joinRanges(off));
-        if (!maybe.isEmpty()) b.append("\nМожливі відключення:\n").append(joinRanges(maybe));
-        return b.toString();
+        if (!maybe.isEmpty()) b.append("\nСвітло можливе:\n").append(joinRanges(maybe));
+        return (b.toString() + extras(slots)).trim();
     }
 
     /** Display-only summary when works are known but the queue schedule is not published. */
@@ -211,14 +221,16 @@ final class Status {
         List<int[]> off = runs(slots, Schedule.OFF, Schedule.SURE_OFF);
         List<int[]> maybe = runs(slots, Schedule.PROBABLY, Schedule.PROBABLY);
         if (!off.isEmpty()) b.append("\nСвітло відсутнє:\n").append(joinRanges(off));
-        if (!maybe.isEmpty()) b.append("\nМожливі відключення:\n").append(joinRanges(maybe));
+        if (!maybe.isEmpty()) b.append("\nСвітло можливе:\n").append(joinRanges(maybe));
         return b.toString();
     }
 
     static String cardSummary(Schedule sch, Address a, LocalDate day, ZonedDateTime now) {
         List<String> parts = new ArrayList<>();
-        int[] queue = a.gpvId > 0 ? sch.slots(day, a.gpvId) : null;
-        if (ScheduleNews.hasOutages(queue, 0)) parts.add("Відключення за ГПВ · черга " + a.gpvName);
+        int[] queue = a.queueId() > 0 ? sch.slots(day, a.queueId()) : null;
+        if (queue != null && !runs(queue, -1, -1).isEmpty()) parts.add("Частина графіка невідома");
+        if (queue != null && !runs(queue, Schedule.RISK, Schedule.RISK).isEmpty()) parts.add("Відключення можливе");
+        if (ScheduleNews.hasOutages(queue, 0)) parts.add("Відключення за ГПВ · черга " + a.queueName());
         boolean emergency = false, planned = false;
         long start = day.atStartOfDay(Schedule.ZONE).toEpochSecond();
         long end = day.plusDays(1).atStartOfDay(Schedule.ZONE).toEpochSecond();
@@ -236,13 +248,13 @@ final class Status {
         if (emergency) parts.add("Аварійні відключення");
         if (planned) parts.add("Планові роботи");
         if (parts.isEmpty() && queue != null) parts.add("Відключень не заплановано");
-        if (queue == null) parts.add(a.gpvId > 0 ? "ГПВ ще не опубліковано" : "Черга ГПВ невідома");
+        if (queue == null) parts.add(a.queueId() > 0 ? "ГПВ ще не опубліковано" : "Черга ГПВ невідома");
         return String.join("\n", parts);
     }
 
     /**
      * Short summary of today from the current half-hour to midnight (for the "schedule changed"
-     * notification): "Світла не буде: зараз–16:00, 20:00–22:00\nМожливі відключення: 18:00–20:00".
+     * notification): "Світла не буде: зараз–16:00, 20:00–22:00\nСвітло можливе: 18:00–20:00".
      */
     static String restOfDay(int[] slots, int from) {
         boolean known = false;
@@ -252,14 +264,14 @@ final class Status {
         for (int i = 0; i < from && i < rest.length; i++) rest[i] = Schedule.ENABLE;
         List<int[]> off = runs(rest, Schedule.OFF, Schedule.SURE_OFF);
         List<int[]> maybe = runs(rest, Schedule.PROBABLY, Schedule.PROBABLY);
-        if (off.isEmpty() && maybe.isEmpty()) return "До кінця дня відключень немає";
+        if (off.isEmpty() && maybe.isEmpty() && extras(rest).isEmpty()) return "До кінця дня відключень немає";
         StringBuilder b = new StringBuilder();
         if (!off.isEmpty()) b.append("Світла не буде: ").append(restRanges(off, from));
         if (!maybe.isEmpty()) {
             if (b.length() > 0) b.append("\n");
-            b.append("Можливі відключення: ").append(restRanges(maybe, from));
+            b.append("Світло можливе: ").append(restRanges(maybe, from));
         }
-        return b.toString();
+        return (b.toString() + extras(rest)).trim();
     }
 
     private static String restRanges(List<int[]> r, int from) {
@@ -279,7 +291,7 @@ final class Status {
     private void describe(ZonedDateTime now, LocalDate today, int[] c) {
         if (next.isEmpty()) return;
         int[] cur = next.get(0);
-        if (next.size() < 2 || next.get(1)[2] == UNKNOWN) {
+        if (next.size() < 2 || (next.get(1)[2] == UNKNOWN && next.get(1)[0] >= 48)) {
             shown = 1;
             String l;
             if (level == GREEN) {
@@ -307,7 +319,8 @@ final class Status {
                 + (start >= 48 ? " (завтра)" : "");
         if (lvl == UNKNOWN) return "З " + t + " графік невідомий";
         if (lvl == RED) return "Вимкнуть о " + t;
-        if (lvl == YELLOW) return "Можливе відключення з " + t;
+        if (lvl == Timeline.RISK) return "Відключення можливе з " + t;
+        if (lvl == YELLOW) return "Світло можливе з " + t;
         return prevLvl == RED ? "Увімкнуть о " + t : "Світло буде з " + t;
     }
 
@@ -316,7 +329,8 @@ final class Status {
         String t = hm(start % 48) + (start >= 48 ? " завтра" : "");
         if (lvl == UNKNOWN) return "з " + t + " графік невідомий";
         if (lvl == RED) return "вимкнуть о " + t;
-        if (lvl == YELLOW) return "можливе з " + t;
+        if (lvl == Timeline.RISK) return "ризик з " + t;
+        if (lvl == YELLOW) return "можливе світло з " + t;
         return prevLvl == RED ? "увімкнуть о " + t : "світло з " + t;
     }
 
@@ -357,13 +371,13 @@ final class Status {
             return s;
         }
         if (!sch.hasData) {
-            s.title = "Немає даних";
+            s.title = sch.problem.isEmpty() ? "Немає даних" : sch.problem;
             s.set("Перевірте інтернет", "і натисніть «Оновити»", "Перевірте інтернет", "немає даних");
             return s;
         }
         LocalDate today = now.toLocalDate();
         int[] c = java.util.Arrays.copyOf(combined(sch, a, today), 48);
-        if (a.gpvId == 0) java.util.Arrays.fill(c, -1);
+        if (a.queueId() == 0) java.util.Arrays.fill(c, -1);
         int ni = nowIndex(now);
         s.nowIdx = ni;
         int code = c[ni];
@@ -391,9 +405,9 @@ final class Status {
             return s;
         }
 
-        if (!gav && !sgav && a.gpvId == 0 && Works.now(ws, Works.PLANNED, nowSec) == null) {
+        if (!gav && !sgav && a.queueId() == 0 && Works.now(ws, Works.PLANNED, nowSec) == null) {
             // Without a queue we know nothing — never pretend there is light.
-            s.title = "Немає графіка";
+            s.title = "Черга ГПВ невідома";
             s.addCombinedPeriods(c, ws, today, now, ni);
             return s;
         }
@@ -411,11 +425,14 @@ final class Status {
         } else if (code >= Schedule.OFF) {
             s.level = RED;
             s.title = "Світла немає";
+        } else if (code == Schedule.RISK) {
+            s.level = Timeline.RISK;
+            s.title = Timeline.name(s.level);
         } else if (code == Schedule.PROBABLY) {
             s.level = YELLOW;
-            s.title = "Можливе відключення";
+            s.title = Timeline.name(s.level);
         } else if (code < 0) {
-            s.title = "Немає графіка";
+            s.title = sch.hasDay(today) ? "Стан невідомий" : sch.problem.isEmpty() ? "Очікуємо графік" : sch.problem;
         } else {
             s.level = GREEN;
             s.title = "Світло є";

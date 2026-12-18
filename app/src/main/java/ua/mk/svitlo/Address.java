@@ -16,6 +16,33 @@ final class Address {
     String full = "";
     int gpvId, gavId, sgavId;          // 0 = address is not in such a queue
     String gpvName = "", gavName = "", sgavName = "";
+    // Derived on read. Never overwrite the directory fields or the user's address.
+    int effectiveId;
+    String effectiveName = "";
+    boolean manual, uncertain;
+    long confirmedAt;
+
+    int queueId() { return effectiveId > 0 ? effectiveId : gpvId; }
+    String queueName() { return effectiveId > 0 ? effectiveName : gpvName; }
+    boolean temporary() { return !manual && effectiveId > 0 && effectiveId != gpvId; }
+    String note() {
+        String mode = manual ? "вручну" : temporary() ? "тимчасово" : "";
+        if (!mode.isEmpty() && !gpvName.isEmpty()) mode += ", основна " + gpvName;
+        if (uncertain) mode += (mode.isEmpty() ? "" : " · ") + "потребує перевірки";
+        return mode.isEmpty() ? "" : " (" + mode + ")";
+    }
+
+    void resolve(JSONObject state, String choice, java.util.Map<String,Integer> groups, long now) {
+        confirmedAt = state.optLong("at");
+        manual = !choice.isEmpty();
+        String name = manual ? choice : state.optString("confirmed");
+        effectiveName = name;
+        effectiveId = groups.containsKey(name) ? groups.get(name) : 0;
+        uncertain = (!name.isEmpty() && effectiveId == 0) || (!manual &&
+                (state.optBoolean("conflict") || state.has("pending") ||
+                (temporary() && now-confirmedAt > 86400000L)));
+    }
+
     boolean notify = true;
     long queuesCheckedAt;
     /** House whose queues are used. Usually the same house; a neighbour (36 for 36А)
@@ -41,7 +68,7 @@ final class Address {
     }
 
     boolean hasQueues() {
-        return gpvId > 0 || gavId > 0 || sgavId > 0;
+        return queueId() > 0 || gavId > 0 || sgavId > 0;
     }
 
     JSONObject toJson() {
@@ -202,7 +229,7 @@ final class Address {
 
     String queuesText() {
         List<String> parts = new ArrayList<>();
-        if (gpvId > 0) parts.add("ГПВ " + gpvName);
+        if (queueId() > 0) parts.add("ГПВ " + queueName() + note());
         if (gavId > 0) parts.add("ГАВ " + gavName);
         if (sgavId > 0) parts.add("СГАВ " + sgavName);
         if (parts.isEmpty()) return "черги не знайдено";

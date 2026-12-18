@@ -112,6 +112,13 @@ public class HourGridView extends View {
             text.setColor(past ? ctx.getColor(R.color.grid_past_text) : ctx.getColor(Timeline.contentColor(a)));
             float ty = r.centerY() - (text.descent() + text.ascent()) / 2;
             canvas.drawText(String.valueOf(hr), r.centerX(), ty, text);
+            if (!past && b != a) {
+                canvas.save();
+                canvas.clipRect(r.centerX(), top, r.right, r.bottom);
+                text.setColor(ctx.getColor(Timeline.contentColor(b)));
+                canvas.drawText(String.valueOf(hr), r.centerX(), ty, text);
+                canvas.restore();
+            }
 
             if (hr == currentHour) {
                 r.inset(-2.5f * dp, -2.5f * dp);

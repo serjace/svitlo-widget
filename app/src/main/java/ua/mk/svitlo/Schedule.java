@@ -19,14 +19,17 @@ final class Schedule {
     static final ZoneId ZONE = zone();
 
     static final int ENABLE = 0;    // Є світло
-    static final int PROBABLY = 1;  // Електропостачання можливе
-    static final int OFF = 2;       // Заплановане відключення
-    static final int SURE_OFF = 3;  // Актуальне відключення
+    static final int RISK = 1;
+    static final int PROBABLY = 2;  // Світло можливе
+    static final int OFF = 3;       // Заплановане відключення
+    static final int SURE_OFF = 4;  // Актуальне відключення
 
     final Map<LocalDate, Map<Integer, int[]>> days = new HashMap<>();
+    final java.util.Set<Integer> gpvGroups = new java.util.HashSet<>();
     final Map<Integer, Boolean> enabled = new HashMap<>();
     final Map<Long, List<Works.Work>> works = new HashMap<>();
     boolean hasData;
+    String problem = "";
 
     private static ZoneId zone() {
         try {
@@ -44,13 +47,22 @@ final class Schedule {
         if ("SURE_OFF".equals(type)) return SURE_OFF;
         if ("OFF".equals(type)) return OFF;
         if ("PROBABLY_OFF".equals(type)) return PROBABLY;
-        return ENABLE;
+        if ("POSSIBLE_OUTAGE".equals(type)) return RISK;
+        return "ENABLE".equals(type) ? ENABLE : -1;
+    }
+
+    static int merge(int previous, int next) {
+        if (previous >= OFF || next >= OFF) return Math.max(previous, next);
+        return previous < 0 || next < 0 ? -1 : Math.max(previous, next);
     }
 
     static Schedule load(Store st) {
         Schedule s = new Schedule();
+        boolean riskFirst = st.p.getBoolean("cacheRiskFirst", false);
         String ts = st.cache("ts");
         String act = st.cache("active");
+        if (ts == null || act == null || st.lastError() > st.fetchedAt())
+            s.problem = st.health.problemLabel(st, System.currentTimeMillis());
         if (ts == null || act == null) return s;
         try {
             Map<Integer, Integer> slotOf = new HashMap<>();
@@ -85,7 +97,10 @@ final class Schedule {
                         day.put(q, arr);
                     }
                     // same rule as the website: "актуальне" is never overwritten
-                    if (arr[idx] != SURE_OFF) arr[idx] = code(x.optString("type"));
+                    int next = code(x.optString("type"));
+                    if (riskFirst && ((arr[idx] == RISK && next == PROBABLY)
+                            || (arr[idx] == PROBABLY && next == RISK))) arr[idx] = RISK;
+                    else arr[idx] = merge(arr[idx], next);
                 }
             }
 
@@ -95,6 +110,7 @@ final class Schedule {
                 JSONArray qa = new JSONArray(j);
                 for (int i = 0; i < qa.length(); i++) {
                     JSONObject o = qa.getJSONObject(i);
+                    if ("q3".equals(k)) s.gpvGroups.add(o.getInt("id"));
                     s.enabled.put(o.optInt("id"), o.optInt("enabled") == 1);
                 }
             }
@@ -134,7 +150,7 @@ final class Schedule {
             Instant.parse(day.getString("from"));
             JSONArray series = day.optJSONArray("series");
             if (series == null) {
-                if (day.has("series") && !day.isNull("series")) throw new IllegalArgumentException();
+                if (!day.has("series") || !day.isNull("series")) throw new IllegalArgumentException();
                 continue;
             }
             for (int j = 0; j < series.length(); j++) {
@@ -142,8 +158,7 @@ final class Schedule {
                 if (!ids.contains(row.getInt("time_series_id"))) throw new IllegalArgumentException();
                 row.getInt("outage_queue_id");
                 String type = row.getString("type");
-                if (!"ENABLE".equals(type) && !"OFF".equals(type) && !"SURE_OFF".equals(type)
-                        && !"PROBABLY_OFF".equals(type)) throw new IllegalArgumentException();
+                if (type.trim().isEmpty() || row.isNull("type")) throw new IllegalArgumentException();
             }
         }
         for (String queues : new String[]{q1, q2, q3}) {
@@ -175,6 +190,7 @@ final class Schedule {
     int[] slots(LocalDate d, int queueId) {
         Map<Integer, int[]> day = days.get(d);
         if (day == null) return null;
+        if (!gpvGroups.isEmpty() && !gpvGroups.contains(queueId)) return null;
         int[] arr = day.get(queueId);
         return arr != null ? arr.clone() : new int[48];
     }

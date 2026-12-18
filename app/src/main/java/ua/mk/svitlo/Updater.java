@@ -93,12 +93,16 @@ final class Updater {
         // instead of one request after another: the schedule, the queue flags and, for each
         // address, its emergencies and planned works on www.energy.mk.ua (if that site doesn't
         // answer, the last known list stays).
+        java.util.Map<Long,String> received = new java.util.concurrent.ConcurrentHashMap<>();
+        ProviderRules current = ProviderRules.cached(st.p,"rules");
+        ProviderRules[] candidate = {current};
         String cachedTs = st.cache("ts");
-        String[] paths = {cachedTs == null ? "/api/schedule/time-series" : null, "/api/v2/schedule/active",
+        String[] paths = {cachedTs == null ? "/api/schedule/time-series" : null, current.path,
                 "/api/outage-queue/by-type/1", "/api/outage-queue/by-type/2", "/api/outage-queue/by-type/3"};
         String[] got = new String[paths.length];
         DataProblem[] failures = new DataProblem[paths.length];
         List<Runnable> jobs = new ArrayList<>();
+        jobs.add(() -> candidate[0] = ProviderRules.check(st.p, current, System.currentTimeMillis()));
         for (int i = 0; i < paths.length; i++) {
             if (paths[i] == null) continue;
             final int k = i;
@@ -115,6 +119,7 @@ final class Updater {
                 try {
                     String result = Works.fetch(a.domId);
                     st.saveWorks(a.domId, result);
+                    received.put(a.domId, result);
                     st.health.record("work_" + a.domId, null, new JSONObject(result).getJSONArray("data").length(), System.currentTimeMillis());
                 } catch (Exception e) {
                     st.health.record("work_" + a.domId, DataProblem.from(e), 0, System.currentTimeMillis());
@@ -122,11 +127,37 @@ final class Updater {
             });
         }
         parallel(jobs);
+        ProviderRules used = current;
         try {
             String ts = cachedTs != null ? cachedTs : got[0];
             // make sure everything is valid before saving
-            Schedule.validatePayload(ts, got[1], got[2], got[3], got[4]);
-            st.saveCache(ts, got[1], got[2], got[3], got[4]);
+            java.util.LinkedHashMap<Integer,ProviderRules> choices = new java.util.LinkedHashMap<>();
+            choices.put(candidate[0].version, candidate[0]);
+            choices.put(current.version, current);
+            ProviderRules backup = ProviderRules.cached(st.p,"rulesBackup");
+            if (backup.version < current.version) choices.put(backup.version, backup);
+            choices.put(1, ProviderRules.DEFAULT);
+            Exception error = null;
+            for (ProviderRules rule : choices.values()) {
+                try {
+                    boolean trial = rule.version > current.version;
+                    String raw = rule.path.equals(current.path) ? got[1] : Api.get(rule.path);
+                    String active = rule.normalize(raw, trial);
+                    Schedule.validatePayload(ts, active, got[2], got[3], got[4]);
+                    if (trial) rule.validateToday(active, LocalDate.now(Schedule.ZONE), QueueEvidence.groups(got[4]));
+                    st.saveCache(ts, active, got[2], got[3], got[4], rule.riskFirst);
+                    if (rule.version != current.version) ProviderRules.activate(st.p,current,rule);
+                    used = rule;
+                    got[1] = active;
+                    error = null;
+                    break;
+                } catch (Exception invalid) {
+                    error = invalid;
+                    if (rule.version > current.version)
+                        st.p.edit().putString("ruleStatus","нові правила відхилено").apply();
+                }
+            }
+            if (error != null) throw error;
             st.health.record("gpv", null, new JSONArray(got[1]).length(), System.currentTimeMillis());
         } catch (Exception e) {
             DataProblem problem = DataProblem.from(e);
@@ -153,6 +184,29 @@ final class Updater {
         }
         parallel(jobs);
         if (changed.get()) st.saveAddresses(list);
+        Schedule schedule = Schedule.load(st);
+        java.util.Map<String,Integer> groups = QueueEvidence.groups(got[4]);
+        for (Address a : list) {
+            String json = received.get(a.domId);
+            if (json == null || groups.isEmpty()) continue;
+            try {
+                String previous = a.queueName();
+                JSONObject state = QueueEvidence.update(st.evidence(a.domId), json, schedule, groups,
+                        LocalDate.now(Schedule.ZONE), now, used.event);
+                // A confirmed return ends the override. Future directory changes remain authoritative.
+                if (a.gpvName.equals(state.optString("confirmed"))) state.remove("confirmed");
+                st.p.edit().putString("evidence_"+a.domId, state.toString()).apply();
+                st.resolve(a);
+                if (!a.manual && !previous.equals(a.queueName()) && !a.uncertain) {
+                    JSONObject ns = st.notifyState(a.domId);
+                    ns.put("qchg", new JSONObject().put("from", previous).put("temporary", a.temporary())
+                            .put("returned", !a.temporary()));
+                    st.saveNotifyState(a.domId, ns);
+                }
+            } catch (Exception bad) {
+                st.health.record("work_"+a.domId, DataProblem.from(bad), 0, now);
+            }
+        }
         return true;
     }
 
@@ -199,7 +253,7 @@ final class Updater {
                 a.qDomName = "";
             }
             // ГАВ / СГАВ change silently; a new ГПВ queue gets a notification (Alerts)
-            if (own || a.gpvId != oldGpv) {
+            if ((own || a.gpvId != oldGpv) && a.effectiveId == 0) {
                 JSONObject ns = st.notifyState(a.domId);
                 JSONObject ev = new JSONObject();
                 ev.put("from", oldGpv > 0 ? oldName : "");
@@ -247,7 +301,7 @@ final class Updater {
             for (Address a : st.addresses()) {
                 int[] c = Status.combined(sch, a, today);
                 int cur = Timeline.level(c[ni]);
-                for (int j = ni + 1; j < 96 && c[j] >= 0; j++) {
+                for (int j = ni + 1; j < 96; j++) {
                     if (Timeline.level(c[j]) != cur) {
                         ZonedDateTime change = Status.timeOf(today, j).plusSeconds(5);
                         if (change.isBefore(next)) next = change;
@@ -255,7 +309,7 @@ final class Updater {
                     }
                 }
                 if (warn && a.notify) {
-                    int j = BeforeWarning.nextStart(c, ni, st.flag(Store.F_POSSIBLE));
+                    int j = BeforeWarning.nextStart(c, ni, st.flag(Store.F_POSSIBLE), st.flag(Store.F_RISK));
                     if (j >= 0 && a.notifyAllowed(Status.timeOf(today, j))) {
                         ZonedDateTime w = Status.timeOf(today, j).minusMinutes(lead);
                         if (w.isAfter(now) && w.isBefore(next)) next = w;

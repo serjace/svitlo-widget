@@ -27,6 +27,10 @@ final class ScheduleNews {
         if (slots == null) return false;
         boolean known = false;
         for (int i = Math.max(0, from); i < slots.length; i++) known |= slots[i] >= 0;
+        // Missing data must never announce a cancellation.
+        if (!hasOutages(slots, from)) {
+            for (int i = Math.max(0, from); i < slots.length; i++) if (slots[i] < 0) return false;
+        }
         return known && (hasOutages(slots, from) || hadOutages(previous, from));
     }
 }

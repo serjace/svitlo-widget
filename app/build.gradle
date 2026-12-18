@@ -6,6 +6,12 @@ plugins {
 // so every new APK installs over the previous one as an update.
 def buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
 
+// Version 42 was distributed as a local test APK. Publishing the same code
+// would leave those devices unable to discover the update via releases/latest.
+if (System.getenv("GITHUB_ACTIONS") == "true" && buildNumber <= 42) {
+    throw new GradleException("Version code 42 is reserved for testers. Publish from run 43 or newer.")
+}
+
 android {
     namespace 'ua.mk.svitlo'
     compileSdk 34

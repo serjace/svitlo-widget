@@ -53,7 +53,7 @@ final class Alerts {
             JSONObject live = ns.optJSONObject("live");
             if (live == null) live = new JSONObject();
             boolean possible = st.flag(Store.F_POSSIBLE);
-            Set<String> starts = outageStarts(c, today, possible);
+            Set<String> starts = outageStarts(c, today, possible, st.flag(Store.F_RISK));
             // emergencies registered on www.energy.mk.ua that are going on now
             List<Works.Work> works = sch.works(a.domId);
             Works.Work emNow = Works.now(works, Works.EMERGENCY, nowSec);
@@ -138,18 +138,26 @@ final class Alerts {
             // Schedule / queue news that came outside the notification hours: shown when they start
             JSONObject defer = ns.optJSONObject("defer");
             if (defer == null) defer = new JSONObject();
-            boolean schedOn = on && st.flag(Store.F_SCHEDULE) && a.gpvId > 0;
+            boolean schedOn = on && st.flag(Store.F_SCHEDULE) && a.queueId() > 0;
             String kt = today.toString();
             String km = tomorrow.toString();
 
             // --- Schedule changed / tomorrow published ---
-            if (a.gpvId > 0) {
+            if (a.queueId() > 0) {
                 JSONObject old = ns.optJSONObject("h");
                 if (old == null) old = new JSONObject();
+                if (!ns.optBoolean("riskFormat")) {
+                    // Pre-1.0.42 snapshots used 1/2/3 for probable/off/actual.
+                    for (String date : keysOf(old)) {
+                        String value = old.optString(date);
+                        old.put(date, value.replace("3","4").replace("2","3").replace("1","2"));
+                    }
+                    ns.put("riskFormat", true);
+                }
                 boolean tell = !first && on && st.flag(Store.F_SCHEDULE) && qchg == null;
                 JSONObject fresh = new JSONObject();
 
-                int[] t = sch.slots(today, a.gpvId);
+                int[] t = sch.slots(today, a.queueId());
                 if (t == null) { t = new int[48]; Arrays.fill(t, -1); }
                 String ht = Arrays.toString(t);
                 // Only changes from now until midnight matter; the past part is ignored
@@ -167,10 +175,10 @@ final class Alerts {
                         if (!defer.has("base:" + kt)) defer.put("base:" + kt, old.optString(kt));
                     }
                 }
-                if (sch.slots(today, a.gpvId) != null) fresh.put(kt, ht);
+                if (sch.slots(today, a.queueId()) != null) fresh.put(kt, ht);
                 else if (old.has(kt)) fresh.put(kt, old.optString(kt));
 
-                int[] m = sch.slots(tomorrow, a.gpvId);
+                int[] m = sch.slots(tomorrow, a.queueId());
                 if (m != null) {
                     String hmh = Arrays.toString(m);
                     String date = tomorrow.format(DateTimeFormatter.ofPattern("dd.MM"));
@@ -212,9 +220,9 @@ final class Alerts {
                     if (defer.has("q")) {
                         queueNote(ctx, live, a, defer.getJSONObject("q"), sch, today, ni, endOfToday);
                     } else {
-                        int[] t = sch.slots(today, a.gpvId);
+                        int[] t = sch.slots(today, a.queueId());
                         if (t == null) { t = new int[48]; Arrays.fill(t, -1); }
-                        int[] m = sch.slots(tomorrow, a.gpvId);
+                        int[] m = sch.slots(tomorrow, a.queueId());
                         String dt = defer.optString("today"), dm = defer.optString("tm");
                         if ((kt.equals(dt) || kt.equals(dm))
                                 && ScheduleNews.relevant(defer.optString("base:" + kt), t, ni)) {   // (yesterday's "tomorrow" is today now)
@@ -241,10 +249,10 @@ final class Alerts {
             }
 
             // --- Before an outage / power should be back (not during an emergency: no light anyway) ---
-            if (on && !first && a.gpvId > 0 && emNow == null) {
+            if (on && !first && a.queueId() > 0 && emNow == null) {
                 if (st.flag(Store.F_BEFORE)) {
                     int lead = st.lead();
-                    int j = BeforeWarning.nextStart(c, ni, possible);
+                    int j = BeforeWarning.nextStart(c, ni, possible, st.flag(Store.F_RISK));
                     if (j >= 0) {
                         ZonedDateTime start = Status.timeOf(today, j);
                         long secs = Duration.between(now, start).getSeconds();
@@ -254,19 +262,20 @@ final class Alerts {
                             if (!st.wasSent(key)) {
                                 st.markSent(key);
                                 boolean maybe = c[j] == Schedule.PROBABLY;
+                                boolean risk = c[j] == Schedule.RISK;
                                 // gone once the outage starts (or if it leaves the schedule)
                                 show(ctx, live, start.toEpochSecond(), Notifier.CH_OUTAGE, key,
-                                        a.name + ": через " + mins + (maybe
+                                        a.name + ": через " + mins + (risk ? " хв почнеться період ризику" : maybe
                                                 ? " хв можливе відключення" : " хв вимкнуть світло"),
                                         BeforeWarning.text(c, j, possible),
-                                        Status.color(maybe ? Status.YELLOW : Status.RED));
+                                        Status.color(Timeline.level(c[j])));
                             }
                         }
                     }
                 }
                 if (st.flag(Store.F_RETURN) && !workEndNotice && !gav && !sgav
                         && Works.now(works, Works.PLANNED, nowSec) == null && ni >= 1
-                        && c[ni] < Schedule.OFF && c[ni - 1] >= Schedule.OFF) {
+                        && c[ni] >= 0 && c[ni] < Schedule.OFF && c[ni - 1] >= Schedule.OFF) {
                     ZonedDateTime end = Status.timeOf(today, ni);
                     if (Duration.between(end, now).toMinutes() < 20 && a.notifyAllowed(end)) {
                         String key = "ret:" + a.domId + ":" + end.toEpochSecond();
@@ -359,13 +368,13 @@ final class Alerts {
             for (Works.Work e : ended) if (Works.sameWork(w, e)) thisEnded = true;
             if (!thisEnded && w.showing(sec)) otherWork = true;
         }
-        int[] queue = a.gpvId > 0 ? sch.slots(now.toLocalDate(), a.gpvId) : null;
+        int[] queue = a.queueId() > 0 ? sch.slots(now.toLocalDate(), a.queueId()) : null;
         boolean emergency = sch.isEnabled(a.gavId) || sch.isEnabled(a.sgavId);
         if (emergency) text.append("\nАварійне відключення за чергою ще діє.");
         else if (otherWork) text.append("\nЗа адресою ще тривають інші роботи або аварійне відключення.");
         else if (queue == null) text.append("\nГрафік ГПВ невідомий.");
         else if (queue[Status.nowIndex(now)] >= Schedule.OFF) text.append("\nЗа графіком ГПВ світла зараз немає.");
-        else if (queue[Status.nowIndex(now)] == Schedule.PROBABLY) text.append("\nЗа графіком ГПВ ще можливе відключення.");
+        else if (queue[Status.nowIndex(now)] == Schedule.PROBABLY || queue[Status.nowIndex(now)] == Schedule.RISK) text.append("\nЗа графіком ГПВ ще можливе відключення.");
         else text.append("\nЗа графіком ГПВ зараз відключення немає.");
         text.append("\nФактична наявність світла застосунку невідома.");
         String title = anyEstimate ? ": очікуваний час завершення робіт настав"
@@ -377,16 +386,19 @@ final class Alerts {
     /** "Дім: зміна черги на ГПВ 4.1" with the old queue and what it means for today and tomorrow. */
     private static void queueNote(Context ctx, JSONObject live, Address a, JSONObject q, Schedule sch,
                                   LocalDate today, int ni, long endOfToday) throws JSONException {
-        int[] t = sch.slots(today, a.gpvId);
+        int[] t = sch.slots(today, a.queueId());
         if (t == null) { t = new int[48]; Arrays.fill(t, -1); }
-        int[] m = sch.slots(today.plusDays(1), a.gpvId);
+        int[] m = sch.slots(today.plusDays(1), a.queueId());
         String from = q.optString("from");
         String title, was;
-        if (q.optBoolean("own")) {
-            title = a.name + ": сайт тепер вказує чергу вашого будинку — ГПВ " + a.gpvName;
+        if (q.optBoolean("temporary") || q.optBoolean("returned")) {
+            title = a.name + (a.temporary() ? ": тимчасова черга " : ": повернення до черги ") + a.queueName();
+            was = "Попередня черга " + from + ".\n";
+        } else if (q.optBoolean("own")) {
+            title = a.name + ": сайт тепер вказує чергу вашого будинку — ГПВ " + a.queueName();
             was = "Досі була черга сусіднього будинку" + (from.isEmpty() ? "" : " (" + from + ")") + ".\n";
         } else {
-            title = a.name + ": зміна черги на ГПВ " + a.gpvName;
+            title = a.name + ": зміна черги на ГПВ " + a.queueName();
             was = from.isEmpty() ? "" : "Була черга " + from + ".\n";
         }
         String text = was + Status.restOfDay(t, ni)
@@ -452,10 +464,10 @@ final class Alerts {
     }
 
     /** Start times (epoch seconds, as text) of the outages in today + tomorrow. */
-    private static Set<String> outageStarts(int[] c, LocalDate today, boolean possible) {
+    private static Set<String> outageStarts(int[] c, LocalDate today, boolean possible, boolean risk) {
         Set<String> r = new HashSet<>();
         for (int j = 1; j < c.length; j++) {
-            if (BeforeWarning.starts(c, j, possible)) {
+            if (BeforeWarning.starts(c, j, possible, risk)) {
                 r.add(String.valueOf(Status.timeOf(today, j).toEpochSecond()));
             }
         }

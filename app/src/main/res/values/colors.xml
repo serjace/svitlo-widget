@@ -8,9 +8,9 @@
     <color name="st_on_container">#2E8B3E</color>
     <color name="st_on_content">#FFFFFF</color>
     <color name="st_on_strong">#2E8B3E</color>
-    <color name="st_maybe_container">#F4C20D</color>
+    <color name="st_maybe_container">#FFAE42</color>
     <color name="st_maybe_content">#2B2100</color>
-    <color name="st_maybe_strong">#F4C20D</color>
+    <color name="st_maybe_strong">#FFAE42</color>
     <color name="st_off_container">#C62828</color>
     <color name="st_off_content">#FFFFFF</color>
     <color name="st_off_strong">#C62828</color>
@@ -28,4 +28,7 @@
     <color name="widget_sub">#44474F</color>
     <color name="widget_muted">#74777F</color>
     <color name="widget_line">#DADCE5</color>
+    <color name="st_risk_container">#FFF39D</color>
+    <color name="st_risk_content">#453900</color>
+    <color name="st_risk_strong">#E5CB33</color>
 </resources>

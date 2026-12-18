@@ -52,7 +52,7 @@ public class DayOutagesTest {
         assertTrue(entries.get(3).current);
         assertEquals("17:00 – 18:00", entries.get(4).time);
         assertEquals("18:00 – 18:30", entries.get(5).time);
-        assertTrue(entries.get(5).label.contains("Можливе відключення за ГПВ"));
+        assertTrue(entries.get(5).label.contains("Світло можливе"));
         assertEquals("18:30 – 24:00", entries.get(6).time);
     }
     @Test public void confirmedAndScheduledOffSlotsFormOneQueuePeriod() {

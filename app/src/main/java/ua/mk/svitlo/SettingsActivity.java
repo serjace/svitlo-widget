@@ -165,6 +165,8 @@ public class SettingsActivity extends AppCompatActivity {
         Store st = new Store(this);
         bindSwitch(R.id.sw_before, Store.F_BEFORE, st);
         bindSwitch(R.id.sw_possible, Store.F_POSSIBLE, st);
+        bindSwitch(R.id.sw_risk, Store.F_RISK, st);
+        findViewById(R.id.sw_risk).setEnabled(st.flag(Store.F_BEFORE));
         findViewById(R.id.sw_possible).setEnabled(st.flag(Store.F_BEFORE));
         bindSwitch(R.id.sw_return, Store.F_RETURN, st);
         bindSwitch(R.id.sw_emergency, Store.F_EMERGENCY, st);
@@ -275,7 +277,10 @@ public class SettingsActivity extends AppCompatActivity {
         sw.setChecked(st.flag(key));
         sw.setOnCheckedChangeListener((b, isChecked) -> {
             new Store(this).setFlag(key, isChecked);
-            if (Store.F_BEFORE.equals(key)) findViewById(R.id.sw_possible).setEnabled(isChecked);
+            if (Store.F_BEFORE.equals(key)) {
+                findViewById(R.id.sw_possible).setEnabled(isChecked);
+                findViewById(R.id.sw_risk).setEnabled(isChecked);
+            }
             runTick();
         });
     }

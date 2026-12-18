@@ -24,8 +24,22 @@ final class Store {
     static final String F_EMERGENCY = "n_emerg";
     static final String F_SCHEDULE = "n_sched";
 
-    private final SharedPreferences p;
+    final SharedPreferences p;
+    static final String F_RISK = "n_risk";
+    JSONObject evidence(long id) {
+        try { return new JSONObject(p.getString("evidence_"+id, "{}")); }
+        catch (Exception e) { return new JSONObject(); }
+    }
+    String choice(long id) { return p.getString("choice_"+id, ""); }
+    void resolve(Address a) {
+        a.resolve(evidence(a.domId), choice(a.domId), QueueEvidence.groups(cache("q3")), System.currentTimeMillis());
+    }
     final DataHealth health;
+
+    Store(SharedPreferences preferences) {
+        p = preferences;
+        health = new DataHealth(p);
+    }
 
     Store(Context ctx) {
         p = ctx.getApplicationContext().getSharedPreferences("svitlo", Context.MODE_PRIVATE);
@@ -38,7 +52,12 @@ final class Store {
         List<Address> r = new ArrayList<>();
         try {
             JSONArray a = new JSONArray(p.getString("addresses", "[]"));
-            for (int i = 0; i < a.length(); i++) r.add(Address.fromJson(a.getJSONObject(i)));
+            java.util.Map<String,Integer> groups = QueueEvidence.groups(cache("q3"));
+            for (int i = 0; i < a.length(); i++) {
+                Address x = Address.fromJson(a.getJSONObject(i));
+                x.resolve(evidence(x.domId), choice(x.domId), groups, System.currentTimeMillis());
+                r.add(x);
+            }
         } catch (JSONException ignored) {
         }
         return r;
@@ -72,7 +91,7 @@ final class Store {
             if (it.next().domId == domId) it.remove();
         }
         saveAddresses(list);
-        p.edit().remove("ns_" + domId).remove("c_w_" + domId).remove("health_work_" + domId).apply();
+        p.edit().remove("evidence_"+domId).remove("choice_"+domId).remove("ns_" + domId).remove("c_w_" + domId).remove("health_work_" + domId).apply();
     }
 
     /** An address was changed to another house: move widget links and the "shown" mark to it. */
@@ -85,7 +104,7 @@ final class Store {
             }
         }
         if (p.getLong("active", -1) == oldDom) e.putLong("active", newDom);
-        e.remove("ns_" + oldDom);
+        e.remove("ns_" + oldDom).remove("choice_"+oldDom).remove("evidence_"+oldDom);
         e.remove("c_w_" + oldDom);
         e.remove("health_work_" + oldDom);
         e.apply();
@@ -133,7 +152,7 @@ final class Store {
     // ---- settings ----
 
     boolean flag(String key) {
-        return p.getBoolean(key, true);
+        return p.getBoolean(key, !F_RISK.equals(key));
     }
 
     void setFlag(String key, boolean v) {
@@ -240,10 +259,11 @@ final class Store {
         return p.getString("c_" + key, null);
     }
 
-    void saveCache(String ts, String active, String q1, String q2, String q3) {
+    void saveCache(String ts, String active, String q1, String q2, String q3, boolean riskFirst) {
         p.edit()
                 .putString("c_ts", ts)
                 .putString("c_active", active)
+                .putBoolean("cacheRiskFirst", riskFirst)
                 .putString("c_q1", q1)
                 .putString("c_q2", q2)
                 .putString("c_q3", q3)

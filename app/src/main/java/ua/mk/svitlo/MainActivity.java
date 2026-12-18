@@ -424,8 +424,9 @@ public class MainActivity extends AppCompatActivity {
                 // with several addresses the selected button already shows the name
                 addrBox.setVisibility(list.size() > 1 ? View.GONE : View.VISIBLE);
                 addrName.setText(a.name);
-                String q = a.gpvId > 0 ? " · черга " + a.gpvName : "";
+                String q = a.queueId() > 0 ? " · черга " + a.queueName() + a.note() : "";
                 addrFull.setText(a.full + q);
+                addrFull.setOnClickListener(x -> QueuePicker.show(MainActivity.this, a));
                 addrFull.setVisibility(View.VISIBLE);
             } else {
                 addrBox.setVisibility(View.GONE);
@@ -459,7 +460,7 @@ public class MainActivity extends AppCompatActivity {
                     TextView time = row.findViewById(R.id.p_time);
                     TextView label = row.findViewById(R.id.p_label);
                     time.setText(Status.rowTime(period, s.nowIdx).replace("–", " – "));
-                    label.setText(current ? s.level == Status.UNKNOWN ? "Немає даних" : s.title
+                    label.setText(current ? s.title
                             : Status.rowLabel(period));
                     if (current) {
                         int pad = Math.round(12 * getResources().getDisplayMetrics().density);
@@ -481,7 +482,8 @@ public class MainActivity extends AppCompatActivity {
             mUpdated.setText(refreshing ? "Оновлення…" : updated);
             mUpdated.setVisibility(a == null ? View.GONE : View.VISIBLE);
             // All queues of this address (re-read from the website every hour and on ⟳)
-            mQueues.setText(a == null ? "" : "Черги: " + a.queuesText());
+            mQueues.setText(a == null ? "" : "Черги: " + a.queuesText() + "  ·  Змінити");
+            mQueues.setOnClickListener(a == null ? null : v -> QueuePicker.show(MainActivity.this, a));
             mQueues.setVisibility(a == null ? View.GONE : View.VISIBLE);
         }
     }

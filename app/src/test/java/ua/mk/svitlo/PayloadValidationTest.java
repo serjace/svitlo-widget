@@ -26,7 +26,8 @@ public class PayloadValidationTest {
         JSONObject row = new JSONObject().put("time_series_id", 1).put("outage_queue_id", 7).put("type", "NEW_FORMAT");
         String active = new JSONArray().put(new JSONObject().put("from", "2026-10-27T00:00:00Z")
                 .put("series", new JSONArray().put(row))).toString();
-        assertThrows(Exception.class, () -> Schedule.validatePayload(times(), active, "[]", "[]", "[]"));
+        Schedule.validatePayload(times(), active, "[]", "[]", "[]");
+        assertEquals(Timeline.UNKNOWN, Timeline.level(Schedule.code("NEW_FORMAT")));
     }
     @Test public void malformedWorkDatesAreRejectedBeforeSavingCache() {
         assertThrows(Exception.class, () -> Works.validatePayload("{\"data\":[{\"type\":\"PLAN\",\"start_at\":\"invalid\"}]}"));

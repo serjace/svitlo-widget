@@ -21,8 +21,8 @@ public class BeforeWarningTest {
         Arrays.fill(codes, 22, 24, Schedule.SURE_OFF);
         codes[24] = Schedule.PROBABLY;
         for (int now = 20; now < 25; now++) assertEquals(-1, BeforeWarning.nextStart(codes, now, true));
-        assertEquals("Можливе відключення: 10:00–11:00.\nВідключення за ГПВ: 11:00–12:00.\n"
-                + "Можливе відключення: 12:00–12:30.", BeforeWarning.text(codes, 20, true));
+        assertEquals("Світло можливе: 10:00–11:00.\nВідключення за ГПВ: 11:00–12:00.\n"
+                + "Світло можливе: 12:00–12:30.", BeforeWarning.text(codes, 20, true));
     }
 
     @Test public void greenGapAllowsANewWarningAndUnknownDataStopsTheSearch() {
@@ -43,7 +43,7 @@ public class BeforeWarningTest {
         codes[20] = Schedule.OFF;
         codes[21] = Schedule.SURE_OFF;
         codes[22] = Schedule.PROBABLY;
-        assertEquals("Відключення за ГПВ: 10:00–11:00.\nМожливе відключення: 11:00–11:30.",
+        assertEquals("Відключення за ГПВ: 10:00–11:00.\nСвітло можливе: 11:00–11:30.",
                 BeforeWarning.text(codes, 20, false));
     }
 

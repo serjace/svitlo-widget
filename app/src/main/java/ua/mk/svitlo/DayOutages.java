@@ -20,7 +20,7 @@ final class DayOutages {
         long start = day.atStartOfDay(Schedule.ZONE).toEpochSecond();
         long stop = day.plusDays(1).atStartOfDay(Schedule.ZONE).toEpochSecond();
         long sec = now.toEpochSecond();
-        int[] queue = address.gpvId > 0 ? sch.slots(day, address.gpvId) : null;
+        int[] queue = address.queueId() > 0 ? sch.slots(day, address.queueId()) : null;
         if (queue != null) {
             // Green periods must agree with the grid: maintenance/emergencies override them.
             int[] painted = Works.paint(queue, sch.works(address.domId), day, now);
@@ -37,14 +37,14 @@ final class DayOutages {
             while (i < queue.length) {
                 int level = Timeline.level(queue[i]), end = i + 1;
                 while (end < queue.length && Timeline.level(queue[end]) == level) end++;
-                if (level == Timeline.MAYBE || level == Timeline.OFF) {
+                if (level != Timeline.ON) {
                     Entry e = new Entry();
                     e.start = Status.timeOf(day, i).toEpochSecond();
                     e.end = Status.timeOf(day, end).toEpochSecond();
                     e.level = level;
                     e.time = Status.hm(i) + " – " + Status.hm(end);
-                    e.label = (level == Timeline.OFF ? "Відключення за ГПВ" : "Можливе відключення за ГПВ")
-                            + " · черга " + address.gpvName;
+                    e.label = (level == Timeline.OFF ? "Відключення за ГПВ" : Timeline.name(level))
+                            + " · черга " + address.queueName();
                     result.add(e);
                 }
                 i = end;
@@ -83,7 +83,7 @@ final class DayOutages {
     }
 
     static String emptyText(Schedule sch, Address address, LocalDate day) {
-        return address.gpvId > 0 && sch.slots(day, address.gpvId) != null
+        return address.queueId() > 0 && sch.slots(day, address.queueId()) != null
                 ? "Відключень не заплановано" : "Розклад ще не опубліковано";
     }
 
