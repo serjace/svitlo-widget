@@ -19,10 +19,9 @@ export function transition(prev,issues) {
       continue;
     }
     const info=value.startsWith('довідник ');
-    const temporary=/^(збій мережі|HTTP (408|429|5\d\d))/.test(value);
     const fingerprint=hash(value);
     if(old.sent===fingerprint) {next[name]={sent:fingerprint};continue}
-    if((temporary || info) && old.pending!==fingerprint) {
+    if(info && old.pending!==fingerprint) {
       next[name]={pending:fingerprint,...(old.sent?{sent:old.sent}:{})};
       continue;
     }
@@ -60,6 +59,9 @@ async function main() {
   }
   if(messages.length) {
     const stamp=new Intl.DateTimeFormat('uk-UA',{timeZone:'Europe/Kyiv',dateStyle:'short',timeStyle:'short'}).format(new Date());
+    if(messages.some(m=>m.startsWith('⚠️'))) {
+      messages.push('Скопіюйте повідомлення разом із посиланням у чат проєкту «Світло» для перевірки.');
+    }
     await send(env.TELEGRAM_BOT_TOKEN,env.TELEGRAM_CHAT_ID,
       ['Світло · Миколаївобленерго · '+stamp,...messages,
       'https://github.com/serjace/svitlo-widget/actions/runs/'+env.GITHUB_RUN_ID].join('\n'));

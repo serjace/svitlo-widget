@@ -119,7 +119,17 @@ async function fetchJSON(url,body) {
   try {return await response.json()} catch {throw new Problem('очікується JSON')}
 }
 
-export async function inspect(houses, get=fetchJSON, now=Date.now()) {
+export async function retryRequest(url,body,get=fetchJSON,wait=()=>new Promise(resolve=>setTimeout(resolve,20000))) {
+  try {return await get(url,body)} catch(error) {
+    const network=error.name==='TimeoutError' || (error instanceof TypeError && error.message==='fetch failed');
+    // A rate limit must not be retried immediately. Schema changes also need no second request.
+    if(!network && !/^HTTP (408|5\d\d)$/.test(error.message)) throw error;
+    await wait();
+    return get(url,body);
+  }
+}
+
+export async function inspect(houses, get=retryRequest, now=Date.now()) {
   const issues={}, period=windowFor(now);
   async function check(name,action) {
     try {return await action()} catch(e) {

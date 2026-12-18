@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {readRules,windowFor,times,queues,schedule,house,inspect} from './check.mjs';
+import {readRules,windowFor,times,queues,schedule,house,inspect,retryRequest} from './check.mjs';
 import {transition,send} from './notify.mjs';
 
 const fixture = name=>JSON.parse(readFileSync(new URL('../app/src/test/resources/dec18/'+name+'.json',import.meta.url)));
@@ -58,15 +58,29 @@ test('unknown state alerts once and recovery once',()=>{
   assert.equal(transition(first.next,{}).messages.length,1);
   assert.equal(transition({},{}).messages.length,0);
 });
-test('transient errors require two checks, missing data cannot clear address mismatch',()=>{
-  for(const issues of [{'Графік':'HTTP 503'},{'Адреса 1':'довідник 3.2, адресні записи 1.1'}]){
-    const first=transition({},issues);
-    assert.equal(first.messages.length,0);
-    assert.equal(transition(first.next,{}).messages.length,0);
-    const second=transition(first.next,issues);
-    assert.equal(second.messages.length,1);
-    if(issues['Адреса 1']) assert.equal(transition(second.next,{'Адреса 1 · довідник':'HTTP 503'}).messages.length,0);
-  }
+test('retry only failed requests once in the same run',async()=>{
+  let attempts=0, waits=0;
+  const wait=async()=>{waits++};
+  const transient=async()=>{if(++attempts===1)throw Error('HTTP 503');return 42};
+  assert.equal(await retryRequest('api',null,transient,wait),42);
+  assert.equal(attempts,2);
+  assert.equal(waits,1);
+  await assert.rejects(retryRequest('api',null,async()=>{throw Error('HTTP 429')},wait));
+  assert.equal(waits,1);
+  await assert.rejects(retryRequest('api',null,async()=>{throw new TypeError('fetch failed')},wait));
+  assert.equal(waits,2);
+  assert.equal(transition({},{'Графік':'HTTP 503'}).messages.length,1);
+});
+test('queue mismatch requires two checks, missing data cannot clear it',()=>{
+  const issues={'Адреса 1':'довідник 3.2, адресні записи 1.1'};
+  const first=transition({},issues);
+  assert.equal(first.messages.length,0);
+  assert.equal(transition(first.next,{}).messages.length,0);
+  const second=transition(first.next,issues);
+  assert.equal(second.messages.length,1);
+  const unavailable=transition(second.next,{'Адреса 1 · довідник':'HTTP 503'});
+  assert.deepEqual(unavailable.messages,['⚠️ Адреса 1 · довідник · HTTP 503']);
+  assert.deepEqual(unavailable.next['Адреса 1'],second.next['Адреса 1']);
 });
 test('public logs never contain raw exceptions or address identifiers',async()=>{
   const result=await inspect(['1234567'],async()=>{throw Error('secret 1234567')},now);

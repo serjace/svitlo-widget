@@ -1,7 +1,8 @@
 name: Svitlo monitor
 on:
   schedule:
-    - cron: '11,41 * * * *'
+    - cron: '11 8,20 * * *'
+      timezone: 'Europe/Kyiv'
   workflow_dispatch:
     inputs:
       test_notification:
@@ -18,11 +19,20 @@ jobs:
   monitor:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 9
+    outputs:
+      report: ${{ steps.period.outputs.report }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - id: period
+        name: Check monthly report date
+        run: |
+          month=$(TZ=Europe/Kyiv date +%Y-%m)
+          if ! grep -Fqx "<!-- month $month -->" monitor/STATUS.md 2>/dev/null; then
+            echo "report=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
@@ -45,3 +55,53 @@ jobs:
         with:
           path: .svitlo-state
           key: svitlo-health-v1-${{ github.run_id }}-${{ github.run_attempt }}
+
+  report:
+    name: Monthly monitoring summary
+    needs: monitor
+    if: always() && !cancelled() && needs.monitor.outputs.report == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Refresh monitoring summary once per Kyiv month
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK_RESULT: ${{ needs.monitor.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          month=$(TZ=Europe/Kyiv date +%Y-%m)
+          since=$(date -u -d '30 days ago' +%FT%TZ)
+          repo="repos/$GITHUB_REPOSITORY"
+          path="$repo/contents/monitor/STATUS.md"
+          # Only this fixed public summary is writable. No checkout or Telegram secrets.
+          sha=$(gh api "$repo/contents/monitor?ref=main" --jq '.[] | select(.name=="STATUS.md") | .sha')
+          args=()
+          if [[ -n "$sha" ]]; then
+            gh api "$path?ref=main" --jq .content | base64 -d > previous.md
+            if grep -Fqx "<!-- month $month -->" previous.md; then exit 0; fi
+            args+=(-f "sha=$sha")
+          fi
+          gh api --paginate "$repo/actions/workflows/monitor.yml/runs?branch=main&status=completed&per_page=100&created=%3E%3D$since" \
+            --jq '.workflow_runs[].conclusion' > outcomes.txt
+          total=$(wc -l < outcomes.txt)
+          ok=$(grep -cx success outcomes.txt || true)
+          failed=$(grep -cx failure outcomes.txt || true)
+          cat > summary.md <<EOF
+          <!-- month $month -->
+          # Світло · моніторинг за останні 30 днів
+
+          Звіт сформовано $(TZ=Europe/Kyiv date '+%d.%m.%Y о %H:%M') за київським часом.
+
+          - Завершених запусків до поточної перевірки — $total
+          - Успішних — $ok
+          - З помилками виконання — $failed
+          - [Поточна перевірка]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) — $CHECK_RESULT
+
+          Успішний запуск означає, що моніторинг виконав перевірку. Відхилення у відповідях обленерго надходять у приватний Telegram-чат.
+          EOF
+          gh api -X PUT "$path" -f branch=main -f "message=Refresh monthly monitoring summary for $month" \
+            -f "content=$(base64 -w0 summary.md)" "${args[@]}" --silent
