@@ -1,0 +1,47 @@
+name: Svitlo monitor
+on:
+  schedule:
+    - cron: '11,41 * * * *'
+  workflow_dispatch:
+    inputs:
+      test_notification:
+        description: 'Надіслати тестове повідомлення в Telegram'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+concurrency:
+  group: svitlo-monitor
+  cancel-in-progress: false
+jobs:
+  monitor:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test monitor/check.test.mjs
+      - uses: actions/cache/restore@v4
+        with:
+          path: .svitlo-state
+          key: svitlo-health-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: svitlo-health-v1-
+      - run: mkdir -p .svitlo-state
+      - id: monitor
+        run: node monitor/notify.mjs
+        env:
+          MONITOR_HOUSE_IDS: ${{ secrets.MONITOR_HOUSE_IDS }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TEST_NOTIFICATION: ${{ inputs.test_notification }}
+      - uses: actions/cache/save@v4
+        if: steps.monitor.outputs.changed == 'true'
+        with:
+          path: .svitlo-state
+          key: svitlo-health-v1-${{ github.run_id }}-${{ github.run_attempt }}
