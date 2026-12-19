@@ -56,6 +56,34 @@ public class DecemberTest {
         assertFalse(a.temporary());
         assertEquals("3.2",a.queueName());
     }
+    @Test public void shortQueueLabelsWithCommasAndOptionalWord() throws Exception {
+        Schedule s = load(get("active"));
+        Map<String,Integer> groups = QueueEvidence.groups(get("3"));
+        for (String label : new String[]{"ГПВ 1,1.", "ГПВ 1,1", "ГПВ 1.1", "ГПВ: підчерга № 1, 1", "ГПВ черга 1.1."}) {
+            JSONArray rows = new JSONObject(get("works")).getJSONArray("data");
+            for (int i=0; i<rows.length(); i++) rows.getJSONObject(i).put("reason","Графік погодинних відключень | "+label);
+            JSONObject state = QueueEvidence.update(new JSONObject(),new JSONObject().put("data",rows).toString(),
+                    s,groups,day,1000,"GAO");
+            assertEquals(label,"1.1",state.getString("confirmed"));
+            assertFalse(state.getBoolean("conflict"));
+        }
+        for (String label : new String[]{"ГПВ 1.1.2026","ГПВ 1,10","ГПВ 1,1 і 3,2","ГПВ 9,9","початок 1,1"}) {
+            JSONArray rows = new JSONObject(get("works")).getJSONArray("data");
+            for (int i=0; i<rows.length(); i++) rows.getJSONObject(i).put("reason",label);
+            JSONObject state = QueueEvidence.update(new JSONObject(),new JSONObject().put("data",rows).toString(),
+                    s,groups,day,1000,"GAO");
+            assertFalse(label,state.has("confirmed"));
+        }
+    }
+    @Test public void optionalQueueLabelRulesAreLiteralAndBounded() throws Exception {
+        Schedule s = load(get("active"));
+        Map<String,Integer> groups = QueueEvidence.groups(get("3"));
+        ProviderRules rules = new ProviderRules(get("labels"));
+        String works = get("works").replace("черга 1.1","група: 1,1");
+        JSONObject state = QueueEvidence.update(new JSONObject(),works,s,groups,day,1000,rules.event,rules.queuePattern);
+        assertEquals("1.1", state.getString("confirmed"));
+        assertThrows(IllegalArgumentException.class, () -> QueueEvidence.pattern(new JSONArray().put(".*")));
+    }
     @Test public void singleEvidenceAndWrongDay() throws Exception {
         Schedule s = load(get("active"));
         Map<String,Integer> groups = QueueEvidence.groups(get("3"));

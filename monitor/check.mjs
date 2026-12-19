@@ -9,6 +9,13 @@ const known = ['ENABLE','POSSIBLE_OUTAGE','PROBABLY_OFF','OFF','SURE_OFF'];
 const fallback = {endpoint:'/api/v2/schedule/active', event:'GAO', aliases:{}, version:1};
 function requireValid(ok, label) { if (!ok) throw new Problem(label); }
 class Problem extends Error {}
+function queuePattern(rules) {
+  const labels=rules.queueLabels===undefined ? [] : rules.queueLabels;
+  requireValid(Array.isArray(labels) && labels.length<=12 &&
+    labels.every(x=>typeof x==='string' && /^[А-Яа-яІіЇїЄєҐґA-Za-z]{2,24}$/.test(x)),'неприпустима назва черги');
+  const words=['черга','підчерга',...labels].join('|');
+  return new RegExp(String.raw`ГПВ\s*[:|–—-]?\s*(?:(?:${words})\s*[:–—-]?\s*)?№?\s*(\d{1,2})\s*[.,]\s*(\d)(?![\d\p{L}]|[.,]\d)`,'giu');
+}
 export function readRules({payload,signature}) {
   const bytes = Buffer.from(payload,'base64');
   requireValid(bytes.length < 16384 && verify('sha256',bytes,{key,type:'spki',format:'der'},Buffer.from(signature,'base64')), 'підпис правил недійсний');
@@ -18,6 +25,7 @@ export function readRules({payload,signature}) {
     /^[A-Z_]{2,32}$/.test(r.event) && !['PLAN','AVARIYA'].includes(r.event) &&
     r.aliases && typeof r.aliases==='object' && !Array.isArray(r.aliases) &&
     Object.entries(r.aliases).every(([k,v])=>/^[A-Z0-9_]{1,48}$/.test(k) && !known.includes(k) && known.includes(v)), 'несумісні правила');
+  queuePattern(r);
   return r;
 }
 
@@ -88,7 +96,7 @@ export function house(rows,works,groups,rules,period) {
   const valid=new Set(groups.values());
   requireValid(valid.has(main),'немає ГПВ контрольної адреси');
   requireValid(Array.isArray(works.data),'формат адресних відключень');
-  const names=new Set();
+  const names=new Set(), pattern=queuePattern(rules);
   for(const item of works.data) {
     requireValid(typeof item.type==='string' && item.type.length>0,'відсутній тип адресної події');
     if(![rules.event,'PLAN','AVARIYA'].includes(item.type)) {
@@ -103,7 +111,7 @@ export function house(rows,works,groups,rules,period) {
     }
     if(local(start).slice(0,10)!==period.date || end<=start) continue;
     const reason=String(item.reason);
-    const matches=[...reason.matchAll(/ГПВ\s*[:|–-]?\s*(?:(?:під)?черга\s*)?№?\s*(\d{1,2})\s*[.,]\s*(\d)(?![\d\p{L}]|[.,]\d)/giu)];
+    const matches=[...reason.matchAll(pattern)];
     requireValid(matches.length===1 && !/\d{1,2}\s*[.,]\s*\d/u.test(reason.slice(matches[0].index+matches[0][0].length)),
       'не розпізнано номер черги в ГПВ');
     const name=matches[0][1]+'.'+matches[0][2];

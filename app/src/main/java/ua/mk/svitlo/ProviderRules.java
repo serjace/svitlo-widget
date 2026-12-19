@@ -17,6 +17,7 @@ final class ProviderRules {
     final String path, event, envelope;
     final int version;
     final boolean riskFirst;
+    final java.util.regex.Pattern queuePattern;
     private final Map<String,String> aliases = new HashMap<>();
 
     private ProviderRules() {
@@ -25,6 +26,7 @@ final class ProviderRules {
         version = 1;
         envelope = "";
         riskFirst = false;
+        queuePattern = QueueEvidence.pattern(null);
     }
 
     ProviderRules(String signed) throws Exception {
@@ -43,6 +45,7 @@ final class ProviderRules {
         version = rule.getInt("version");
         path = rule.getString("endpoint");
         event = rule.getString("event");
+        queuePattern = QueueEvidence.pattern(rule.has("queueLabels") ? rule.getJSONArray("queueLabels") : null);
         riskFirst = rule.optBoolean("riskFirst", false);
         if (version < 1 || !path.matches("/api/[a-zA-Z0-9_/-]{1,120}") || path.contains("//")
                 || !event.matches("[A-Z_]{2,32}") || "PLAN".equals(event) || "AVARIYA".equals(event))

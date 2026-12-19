@@ -192,7 +192,7 @@ final class Updater {
             try {
                 String previous = a.queueName();
                 JSONObject state = QueueEvidence.update(st.evidence(a.domId), json, schedule, groups,
-                        LocalDate.now(Schedule.ZONE), now, used.event);
+                        LocalDate.now(Schedule.ZONE), now, used.event, used.queuePattern);
                 // A confirmed return ends the override. Future directory changes remain authoritative.
                 if (a.gpvName.equals(state.optString("confirmed"))) state.remove("confirmed");
                 st.p.edit().putString("evidence_"+a.domId, state.toString()).apply();

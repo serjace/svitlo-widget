@@ -107,3 +107,10 @@ test('December 19: comma, optional queue label and final period',()=>{
     assert.throws(()=>house(a,w,groups,r,windowFor(now)),undefined,label);
   }
 });
+
+test('signed labels extend existing queue formats without allowing patterns',()=>{
+  const rules=readRules(fixture('labels')), w=fixture('works'), a=fixture('outage-queue');
+  w.data[0].reason='ГПВ група: 1,1';
+  assert.equal(house(a,w,groups,rules,windowFor(now)),'довідник 3.2, адресні записи 1.1');
+  assert.throws(()=>house(a,w,groups,{...rules,queueLabels:['.*']},windowFor(now)));
+});
