@@ -102,9 +102,13 @@ export function house(rows,works,groups,rules,period) {
       continue;
     }
     if(local(start).slice(0,10)!==period.date || end<=start) continue;
-    const matches=[...String(item.reason).matchAll(/ГПВ\s*[:|–-]?\s*(?:під)?черга\s*№?\s*(\d{1,2}\.\d)(?!\d)/giu)];
-    requireValid(matches.length===1 && valid.has(matches[0][1]),'не розпізнано номер черги в ГПВ');
-    names.add(matches[0][1]);
+    const reason=String(item.reason);
+    const matches=[...reason.matchAll(/ГПВ\s*[:|–-]?\s*(?:(?:під)?черга\s*)?№?\s*(\d{1,2})\s*[.,]\s*(\d)(?![\d\p{L}]|[.,]\d)/giu)];
+    requireValid(matches.length===1 && !/\d{1,2}\s*[.,]\s*\d/u.test(reason.slice(matches[0].index+matches[0][0].length)),
+      'не розпізнано номер черги в ГПВ');
+    const name=matches[0][1]+'.'+matches[0][2];
+    requireValid(valid.has(name),'невідома черга в ГПВ');
+    names.add(name);
   }
   if(names.size>1) return 'суперечливі адресні черги';
   if(names.size && !names.has(main)) return 'довідник '+main+', адресні записи '+[...names][0];

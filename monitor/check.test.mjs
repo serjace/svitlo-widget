@@ -95,3 +95,15 @@ test('Telegram rejects mismatched delivery and accepts successful response',asyn
     return {ok:true,json:async()=>({ok:true})};
   });
 });
+
+test('December 19: comma, optional queue label and final period',()=>{
+  const a=fixture('outage-queue'),w=fixture('works');
+  for(const label of ['ГПВ 1,1.', 'ГПВ 1,1', 'ГПВ 1.1', 'ГПВ: підчерга № 1, 1','ГПВ черга 1.1.']){
+    for(const entry of w.data) entry.reason='Графік погодинних відключень | '+label;
+    assert.equal(house(a,w,groups,r,windowFor(now)),'довідник 3.2, адресні записи 1.1');
+  }
+  for(const label of ['ГПВ 1.1.2026','ГПВ 1,10','ГПВ 1,1 і 3,2','ГПВ 1.1 ГПВ 3.2','ГПВ 9,9','початок 1,1']){
+    w.data[0].reason=label;
+    assert.throws(()=>house(a,w,groups,r,windowFor(now)),undefined,label);
+  }
+});
