@@ -25,8 +25,9 @@ public class DecemberTest {
         a.applyQueues(new JSONArray(get("outage-queue")));
         assertEquals("3.2", a.gpvName);
         Map<String,Integer> groups = QueueEvidence.groups(get("3"));
-        JSONObject state = QueueEvidence.update(new JSONObject(),get("works"),s,groups,day,1000,"GAO");
-        a.resolve(state,"",groups,1000);
+        long midnight = day.atStartOfDay(Schedule.ZONE).toInstant().toEpochMilli();
+        JSONObject state = QueueEvidence.update(new JSONObject(),get("works"),s,groups,day,midnight+1000,"GAO");
+        a.resolve(state,"",groups,midnight+1000);
         assertTrue(a.temporary());
         assertEquals("1.1",a.queueName());
         assertEquals(14,a.queueId());
@@ -40,11 +41,16 @@ public class DecemberTest {
         assertTrue(DayOutages.entries(s,a,day,day.atStartOfDay(Schedule.ZONE)).stream()
                 .anyMatch(x->x.level==Timeline.RISK));
         QueueEvidence.update(state,"{\"data\":[]}",s,groups,day,2000,"GAO");
-        a.resolve(state,"",groups,90000000);
-        assertTrue(a.uncertain);
+        assertEquals("3.2",a.forDay(day.plusDays(1)).queueName());
+        assertEquals("1.1",a.forDay(day).queueName());
+        long next = day.plusDays(1).atStartOfDay(Schedule.ZONE).toInstant().toEpochMilli();
+        a.resolve(state,"",groups,next-1);
         assertEquals("1.1",a.queueName());
-        a.resolve(state,"2.1",groups,90000000);
-        assertEquals("2.1",a.queueName());
+        a.resolve(state,"",groups,next);
+        assertFalse(a.uncertain);
+        assertEquals("3.2",a.queueName());
+        a.resolve(state,"2.1",groups,next);
+        assertEquals("2.1",a.forDay(day.plusDays(2)).queueName());
         assertFalse(a.temporary());
         QueueEvidence.update(state,get("works").replaceFirst("1[.]1","3.2"),s,groups,day,3000,"GAO");
         assertTrue(state.getBoolean("conflict"));
@@ -52,14 +58,23 @@ public class DecemberTest {
         int[] returned = s.slots(day,14);
         s.days.get(day).put(20, returned);
         QueueEvidence.update(state,get("works").replace("1.1","3.2"),s,groups,day,4000,"GAO");
-        a.resolve(state,"",groups,4000);
+        a.resolve(state,"",groups,midnight+4000);
         assertFalse(a.temporary());
         assertEquals("3.2",a.queueName());
+    }
+    @Test public void sharedQueueCases() throws Exception {
+        JSONArray cases = new JSONArray(get("queue-cases"));
+        Map<String,Integer> groups = QueueEvidence.groups(get("3"));
+        for (int i=0; i<cases.length(); i++) {
+            JSONArray pair = cases.getJSONArray(i);
+            String reason = pair.getString(0);
+            assertEquals(reason,pair.getString(1),QueueEvidence.parse(reason,QueueEvidence.pattern(null),groups));
+        }
     }
     @Test public void shortQueueLabelsWithCommasAndOptionalWord() throws Exception {
         Schedule s = load(get("active"));
         Map<String,Integer> groups = QueueEvidence.groups(get("3"));
-        for (String label : new String[]{"ГПВ 1,1.", "ГПВ 1,1", "ГПВ 1.1", "ГПВ: підчерга № 1, 1", "ГПВ черга 1.1."}) {
+        for (String label : new String[]{"ГПВ заміна 11","заміна 1.1 гпв","ГПВ 1,1.", "ГПВ 1,1", "ГПВ 1.1", "ГПВ: підчерга № 1, 1", "ГПВ черга 1.1."}) {
             JSONArray rows = new JSONObject(get("works")).getJSONArray("data");
             for (int i=0; i<rows.length(); i++) rows.getJSONObject(i).put("reason","Графік погодинних відключень | "+label);
             JSONObject state = QueueEvidence.update(new JSONObject(),new JSONObject().put("data",rows).toString(),
@@ -95,6 +110,9 @@ public class DecemberTest {
         assertFalse(state.has("confirmed"));
         QueueEvidence.update(state,json,s,groups,day,302000,"GAO");
         assertEquals("1.1",state.getString("confirmed"));
+        QueueEvidence.update(state,json,s,groups,day.plusDays(1),303000,"GAO");
+        assertFalse(state.has("confirmed"));
+        assertFalse(state.has("pending"));
     }
     @Test public void overlapUnknownAndLegacy() throws Exception {
         assertEquals(Schedule.OFF,Schedule.merge(Schedule.RISK,Schedule.OFF));

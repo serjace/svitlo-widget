@@ -14,7 +14,35 @@ function queuePattern(rules) {
   requireValid(Array.isArray(labels) && labels.length<=12 &&
     labels.every(x=>typeof x==='string' && /^[А-Яа-яІіЇїЄєҐґA-Za-z]{2,24}$/.test(x)),'неприпустима назва черги');
   const words=['черга','підчерга',...labels].join('|');
-  return new RegExp(String.raw`ГПВ\s*[:|–—-]?\s*(?:(?:${words})\s*[:–—-]?\s*)?№?\s*(\d{1,2})\s*[.,]\s*(\d)(?![\d\p{L}]|[.,]\d)`,'giu');
+  return new RegExp(String.raw`(?:^|[^\p{L}])(?:${words})\s*[:|–—-]?\s*№?\s*$`,'iu');
+}
+
+// Keep in sync with QueueEvidence.java and the shared queue-cases fixture.
+export function parseQueue(text,valid,labels) {
+  text=text.replace(/[\u00a0\u202f]/g,' ');
+  const marker=/(?<!\p{L})ГПВ(?!\p{L})/iu.exec(text);
+  if(!marker) return '';
+  let left=0,right=text.length;
+  for(const other of text.matchAll(/(?:^|[^\p{L}])(?:С?ГАВ|ГРВ)(?!\p{L})/giu)) {
+    if(other.index+other[0].length<=marker.index) left=marker.index;
+    else {right=other.index; break;}
+  }
+  const tail=(text.slice(left,marker.index)+' | '+text.slice(marker.index+3,right))
+    .replace(/(?<!\d)(?:\d{1,2}:\d{2}(?::\d{2})?|\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{2}|\d{2}\s*[-–—]\s*\d{2})(?!\d)/g,' # ');
+  const context=/(?:^|[^\p{L}])(?:буд(?:инок|инку)?|вул(?:иця)?|кв(?:артира)?|ТП|ЛЕП|ПС|фідер|лінія|дата|час|о|об|від|до|із|з)\s*[.:–—-]?\s*№?\s*$/iu;
+  const unit=/^\s*(?:год|хв|кВ|МВт|груд|січ|лют|берез|квіт|трав|черв|лип|серп|верес|жовт|листоп|%|:\s*\d)/iu;
+  let seen='';
+  for(const match of tail.matchAll(/\d+(?:\s*[.,/–—-]\s*\d+|\s+\d(?!\d))?/g)) {
+    const prefix=tail.slice(0,match.index),suffix=tail.slice(match.index+match[0].length);
+    if(!labels.test(prefix) && (context.test(prefix) || /\p{L}$/u.test(prefix))) continue;
+    if(unit.test(suffix) || /^\p{L}/u.test(suffix)) continue;
+    const token=match[0].replace(/\s+/g,' '),digits=token.replace(/[.,/ –—-]/g,'');
+    if(digits.length!==2 && !/^\d{2} ?[.,] ?\d$/.test(token)) continue;
+    const name=digits.slice(0,-1)+'.'+digits.at(-1);
+    if(!valid.has(name) || (seen && seen!==name)) return '';
+    seen=name;
+  }
+  return seen;
 }
 export function readRules({payload,signature}) {
   const bytes = Buffer.from(payload,'base64');
@@ -110,12 +138,8 @@ export function house(rows,works,groups,rules,period) {
       continue;
     }
     if(local(start).slice(0,10)!==period.date || end<=start) continue;
-    const reason=String(item.reason);
-    const matches=[...reason.matchAll(pattern)];
-    requireValid(matches.length===1 && !/\d{1,2}\s*[.,]\s*\d/u.test(reason.slice(matches[0].index+matches[0][0].length)),
-      'не розпізнано номер черги в ГПВ');
-    const name=matches[0][1]+'.'+matches[0][2];
-    requireValid(valid.has(name),'невідома черга в ГПВ');
+    const name=parseQueue(String(item.reason),valid,pattern);
+    requireValid(name,'не розпізнано номер черги в ГПВ');
     names.add(name);
   }
   if(names.size>1) return 'суперечливі адресні черги';

@@ -178,7 +178,7 @@ final class Alerts {
                 if (sch.slots(today, a.queueId()) != null) fresh.put(kt, ht);
                 else if (old.has(kt)) fresh.put(kt, old.optString(kt));
 
-                int[] m = sch.slots(tomorrow, a.queueId());
+                int[] m = sch.slots(tomorrow, a.forDay(tomorrow).queueId());
                 if (m != null) {
                     String hmh = Arrays.toString(m);
                     String date = tomorrow.format(DateTimeFormatter.ofPattern("dd.MM"));
@@ -222,7 +222,7 @@ final class Alerts {
                     } else {
                         int[] t = sch.slots(today, a.queueId());
                         if (t == null) { t = new int[48]; Arrays.fill(t, -1); }
-                        int[] m = sch.slots(tomorrow, a.queueId());
+                        int[] m = sch.slots(tomorrow, a.forDay(tomorrow).queueId());
                         String dt = defer.optString("today"), dm = defer.optString("tm");
                         if ((kt.equals(dt) || kt.equals(dm))
                                 && ScheduleNews.relevant(defer.optString("base:" + kt), t, ni)) {   // (yesterday's "tomorrow" is today now)
@@ -388,7 +388,7 @@ final class Alerts {
                                   LocalDate today, int ni, long endOfToday) throws JSONException {
         int[] t = sch.slots(today, a.queueId());
         if (t == null) { t = new int[48]; Arrays.fill(t, -1); }
-        int[] m = sch.slots(today.plusDays(1), a.queueId());
+        int[] m = sch.slots(today.plusDays(1), a.forDay(today.plusDays(1)).queueId());
         String from = q.optString("from");
         String title, was;
         if (q.optBoolean("temporary") || q.optBoolean("returned")) {

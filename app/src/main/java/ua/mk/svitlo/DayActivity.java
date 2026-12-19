@@ -204,8 +204,8 @@ public class DayActivity extends AppCompatActivity {
             }
             Bars.padBottom(content, bottomInset);
             if (address == null || sch == null) return;
-            Address a = address;
             LocalDate date = now.toLocalDate().plusDays(day);
+            Address a = address.forDay(date);
             full.setText(a.full + (a.queueId() > 0 ? " · черга " + a.queueName() + a.note() : ""));
 
             java.util.List<DayOutages.Entry> entries = DayOutages.entries(sch, a, date, now);

@@ -16,6 +16,7 @@ final class DayOutages {
     }
 
     static List<Entry> entries(Schedule sch, Address address, LocalDate day, ZonedDateTime now) {
+        address = address.forDay(day);
         List<Entry> result = new ArrayList<>();
         long start = day.atStartOfDay(Schedule.ZONE).toEpochSecond();
         long stop = day.plusDays(1).atStartOfDay(Schedule.ZONE).toEpochSecond();
@@ -83,6 +84,7 @@ final class DayOutages {
     }
 
     static String emptyText(Schedule sch, Address address, LocalDate day) {
+        address = address.forDay(day);
         return address.queueId() > 0 && sch.slots(day, address.queueId()) != null
                 ? "Відключень не заплановано" : "Розклад ще не опубліковано";
     }

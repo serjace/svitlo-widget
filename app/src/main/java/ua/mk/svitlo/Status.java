@@ -80,11 +80,13 @@ final class Status {
 
     /** Today + tomorrow as 96 slots; -1 where tomorrow is not published yet. */
     static int[] combined(Schedule sch, Address a, LocalDate today) {
+        a = a.forDay(today);
         int[] r = new int[96];
         LocalDate tomorrow = today.plusDays(1);
         int[] t = a.queueId() > 0 ? sch.slots(today, a.queueId()) : null;
         int[] m = null;
-        if (sch.hasDay(tomorrow)) m = a.queueId() > 0 ? sch.slots(tomorrow, a.queueId()) : new int[48];
+        Address next = a.forDay(tomorrow);
+        if (sch.hasDay(tomorrow)) m = next.queueId() > 0 ? sch.slots(tomorrow, next.queueId()) : new int[48];
         for (int i = 0; i < 48; i++) {
             r[i] = t != null ? t[i] : -1;
             r[48 + i] = m != null ? m[i] : -1;
@@ -227,6 +229,7 @@ final class Status {
 
     static String cardSummary(Schedule sch, Address a, LocalDate day, ZonedDateTime now) {
         List<String> parts = new ArrayList<>();
+        a = a.forDay(day);
         int[] queue = a.queueId() > 0 ? sch.slots(day, a.queueId()) : null;
         if (queue != null && !runs(queue, -1, -1).isEmpty()) parts.add("Частина графіка невідома");
         if (queue != null && !runs(queue, Schedule.RISK, Schedule.RISK).isEmpty()) parts.add("Відключення можливе");

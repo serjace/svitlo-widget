@@ -9,6 +9,16 @@ const now=Date.parse('2026-12-18T10:00Z');
 const r=readRules(fixture('published'));
 const slots=times(fixture('time-series')),groups=queues(fixture('3'),3);
 const check=days=>schedule(days,r,slots,groups);
+test('shared Android queue cases',()=>{
+  const a=fixture('outage-queue'),w=fixture('works');
+  for(const [label,name] of fixture('queue-cases')){
+    for(const row of w.data) row.reason=label;
+    const run=()=>house(a,w,groups,r,windowFor(now));
+    if(!name) assert.throws(run,/не розпізнано/,label);
+    else assert.equal(run(),name==='3.2'?'':'довідник 3.2, адресні записи '+name,label);
+  }
+});
+
 test('signed rules and Android provider key',()=>{
   assert.equal(r.version,2);
   assert.throws(()=>readRules({...fixture('published'),payload:'AAAA'}));

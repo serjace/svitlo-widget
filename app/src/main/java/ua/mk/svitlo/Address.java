@@ -21,6 +21,12 @@ final class Address {
     String effectiveName = "";
     boolean manual, uncertain;
     long confirmedAt;
+    private java.time.LocalDate evidenceDay;
+
+    Address forDay(java.time.LocalDate day) {
+        // Serialized fields contain the directory queue only.
+        return !manual && evidenceDay != null && !day.equals(evidenceDay) ? fromJson(toJson()) : this;
+    }
 
     int queueId() { return effectiveId > 0 ? effectiveId : gpvId; }
     String queueName() { return effectiveId > 0 ? effectiveName : gpvName; }
@@ -33,6 +39,8 @@ final class Address {
     }
 
     void resolve(JSONObject state, String choice, java.util.Map<String,Integer> groups, long now) {
+        evidenceDay = QueueEvidence.dateOf(now);
+        if (!QueueEvidence.applies(state,evidenceDay)) state = new JSONObject();
         confirmedAt = state.optLong("at");
         manual = !choice.isEmpty();
         String name = manual ? choice : state.optString("confirmed");
