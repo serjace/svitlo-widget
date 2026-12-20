@@ -425,7 +425,7 @@ public class MainActivity extends AppCompatActivity {
                 addrBox.setVisibility(list.size() > 1 ? View.GONE : View.VISIBLE);
                 addrName.setText(a.name);
                 String q = a.queueId() > 0 ? " · черга " + a.queueName() + a.note() : "";
-                addrFull.setText(a.full + q);
+                addrFull.setText(a.queueOnly ? a.queuesText() + " · без адреси" : a.full + q);
                 addrFull.setOnClickListener(x -> QueuePicker.show(MainActivity.this, a));
                 addrFull.setVisibility(View.VISIBLE);
             } else {
@@ -434,12 +434,16 @@ public class MainActivity extends AppCompatActivity {
             }
 
             if (a == null) {
-                btnAddFirst.setText("Додати адресу");
+                btnAddFirst.setText("Додати адресу або чергу");
                 btnAddFirst.setOnClickListener(x ->
-                        startActivity(new Intent(MainActivity.this, AddAddressActivity.class)));
+                        new com.google.android.material.dialog.MaterialAlertDialogBuilder(MainActivity.this)
+                                .setTitle("Що додати?")
+                                .setItems(new String[]{"Адресу", "Чергу ГПВ"}, (dialog, i) ->
+                                        startActivity(new Intent(MainActivity.this, AddAddressActivity.class)
+                                                .putExtra("queueOnly", i == 1))).show());
                 btnAddFirst.setVisibility(View.VISIBLE);
             } else if (!a.hasQueues()) {
-                btnAddFirst.setText("Редагувати адресу");
+                btnAddFirst.setText(a.queueOnly ? "Змінити чергу" : "Редагувати адресу");
                 btnAddFirst.setOnClickListener(x -> startActivity(new Intent(MainActivity.this, AddAddressActivity.class)
                         .putExtra(AddAddressActivity.EXTRA_REPLACE, a.domId)));
                 btnAddFirst.setVisibility(View.VISIBLE);
@@ -482,7 +486,7 @@ public class MainActivity extends AppCompatActivity {
             mUpdated.setText(refreshing ? "Оновлення…" : updated);
             mUpdated.setVisibility(a == null ? View.GONE : View.VISIBLE);
             // All queues of this address (re-read from the website every hour and on ⟳)
-            mQueues.setText(a == null ? "" : "Черги: " + a.queuesText() + "  ·  Змінити");
+            mQueues.setText(a == null ? "" : a.queueOnly ? "Змінити чергу" : "Черги: " + a.queuesText() + "  ·  Змінити");
             mQueues.setOnClickListener(a == null ? null : v -> QueuePicker.show(MainActivity.this, a));
             mQueues.setVisibility(a == null ? View.GONE : View.VISIBLE);
         }

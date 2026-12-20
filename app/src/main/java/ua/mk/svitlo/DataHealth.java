@@ -73,18 +73,19 @@ final class DataHealth {
 
     String report(Store store, String version, long now) {
         java.util.List<Long> houses = new java.util.ArrayList<>();
-        for (Address a : store.addresses()) houses.add(a.domId);
+        for (Address a : store.addresses()) if (!a.queueOnly) houses.add(a.domId);
         StringBuilder info = new StringBuilder("\n\nПравила: ").append(p.getInt("ruleVersion", 1))
                 .append(" · ").append(p.getString("ruleStatus","вбудовані"));
         int n = 0;
         for (Address a : store.addresses()) {
+            if (a.queueOnly) { info.append("\n").append(a.queuesText()); continue; }
             info.append("\nАдреса ").append(++n).append(" · довідник ").append(a.gpvName)
                 .append(" · ГПВ ").append(a.queueName()).append(a.note())
                 .append("\nДовідник: ").append(time(a.queuesCheckedAt))
                 .append(" · підтвердження ГПВ: ").append(time(a.confirmedAt));
         }
         return reportFor(version, store.interval(), p.getLong("fetch_attempt", 0), store.fetchedAt(),
-                houses.isEmpty() ? 0 : Math.max(now, store.nextFetchAt(now)), houses, now) + info;
+                store.addresses().isEmpty() ? 0 : Math.max(now, store.nextFetchAt(now)), houses, now) + info;
     }
 
     String reportFor(String version, int interval, long attempt, long success, long next,
@@ -94,7 +95,7 @@ final class DataHealth {
                 .append("\nОстання спроба оновлення: ").append(time(attempt))
                 .append("\nОстаннє оновлення ГПВ: ").append(time(success))
                 .append("\nНаступна автоперевірка: ")
-                .append(houses.isEmpty() ? "Немає адрес" : time(next));
+                .append(next == 0 ? "Немає адрес або черг" : time(next));
         b.append("\n\nГПВ та стани черг\n").append(describe(read("gpv")));
         int number = 0;
         for (long house : houses) {

@@ -104,7 +104,6 @@ final class QueueEvidence {
             for (String key : new String[]{"confirmed","at","pending","since","conflict"}) state.remove(key);
         }
         state.put("day",day.toString());
-        Set<Long> matches = new HashSet<>();
         String seen = "";
         boolean conflict = false;
         for (int i=0; i<rows.length(); i++) {
@@ -119,24 +118,12 @@ final class QueueEvidence {
                 continue;
             }
             seen = name;
-            int[] slots = schedule.slots(day, groups.get(name));
-            if (slots == null) continue;
-            for (int j=0; j<48; j++) {
-                if (slots[j] >= Schedule.PROBABLY && Status.timeOf(day,j).toInstant().isBefore(end)
-                        && Status.timeOf(day,j+1).toInstant().isAfter(start)) matches.add(start.getEpochSecond());
-            }
         }
-        state.put("conflict", conflict || (!seen.isEmpty() && matches.isEmpty()));
-        if (conflict || matches.isEmpty()) {
-            state.remove("pending");
-        } else if (matches.size() >= 2 || seen.equals(state.optString("confirmed"))
-                || (seen.equals(state.optString("pending")) && now-state.optLong("since") >= 300000L
-                && now-state.optLong("since") <= 3600000L)) {
-            state.put("confirmed", seen).put("at", now);
-            state.remove("pending");
-        } else if (!seen.equals(state.optString("pending")) || now-state.optLong("since") > 3600000L) {
-            state.put("pending", seen).put("since", now);
-        }
+        // A house event identifies the queue for its Kyiv date, regardless of slot colour.
+        state.remove("pending");
+        state.remove("since");
+        state.put("conflict", conflict);
+        if (!conflict && !seen.isEmpty()) state.put("confirmed", seen).put("at", now);
         return state;
     }
 }

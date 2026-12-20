@@ -6,6 +6,11 @@ import java.util.ArrayList;
 
 final class QueuePicker {
     static void show(Activity activity, Address a) {
+        if (a.queueOnly) {
+            activity.startActivity(new android.content.Intent(activity, AddAddressActivity.class)
+                    .putExtra(AddAddressActivity.EXTRA_REPLACE,a.domId));
+            return;
+        }
         Store store = new Store(activity);
         ArrayList<String> options = new ArrayList<>(QueueEvidence.groups(store.cache("q3")).keySet());
         options.add(0, "Автоматично");

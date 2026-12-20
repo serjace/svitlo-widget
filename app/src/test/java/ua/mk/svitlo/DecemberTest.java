@@ -62,6 +62,55 @@ public class DecemberTest {
         assertFalse(a.temporary());
         assertEquals("3.2",a.queueName());
     }
+    @Test public void standaloneQueuesAndWidget() throws Exception {
+        Schedule s = load(get("active"));
+        Map<String,Integer> groups = QueueEvidence.groups(get("3"));
+        List<Address> list = new ArrayList<>();
+        Address house = new Address();
+        house.domId = 11;
+        house.applyQueues(new JSONArray(get("outage-queue")));
+        list.add(house);
+        for (String number : groups.keySet()) {
+            Address a = Address.forQueue(number,groups.get(number));
+            a.nfMode = 2;
+            list.add(a);
+        }
+        store.saveAddresses(list);
+        store.setActiveDom(11);
+        assertEquals(13,store.addresses().size());
+        for (String number : groups.keySet()) {
+            store.cycleWidget(1);
+            Address a = store.widgetAddress(2);
+            assertTrue(a.queueOnly);
+            assertEquals(2,a.nfMode);
+            assertEquals(number,a.queueName());
+            assertEquals(groups.get(number).intValue(),a.queueId());
+            assertTrue(s.works(a.domId).isEmpty());
+            assertEquals(number,a.forDay(day.plusDays(1)).queueName());
+        }
+        store.removeAddress(store.active().domId);
+        assertEquals(12,store.addresses().size());
+        assertEquals("3.2",store.find(11).gpvName);
+    }
+
+    @Test public void oneEventSelectsWholeDayEvenWithoutRedSlots() throws Exception {
+        JSONObject row = new JSONObject().put("type","GAO").put("reason","ГПВ-черга 1.1")
+                .put("start_at","2026-12-20T08:00:00Z").put("finish_at","2026-12-20T10:00:00Z");
+        LocalDate date = LocalDate.of(2026,12,20);
+        Map<String,Integer> groups = QueueEvidence.groups(get("3"));
+        String json = new JSONObject().put("data",new JSONArray().put(row)).toString();
+        long start = date.atStartOfDay(Schedule.ZONE).toInstant().toEpochMilli();
+        JSONObject state = QueueEvidence.update(new JSONObject(),json,new Schedule(),groups,date,start,"GAO");
+        Address a = new Address();
+        a.applyQueues(new JSONArray(get("outage-queue")));
+        for (int hour : new int[]{0,7,11,23}) {
+            a.resolve(state,"",groups,start+hour*3600000L);
+            assertEquals("1.1",a.queueName());
+            assertFalse(a.uncertain);
+        }
+        assertEquals("3.2",a.forDay(date.plusDays(1)).queueName());
+    }
+
     @Test public void sharedQueueCases() throws Exception {
         JSONArray cases = new JSONArray(get("queue-cases"));
         Map<String,Integer> groups = QueueEvidence.groups(get("3"));
@@ -107,7 +156,7 @@ public class DecemberTest {
         JSONObject state = QueueEvidence.update(new JSONObject(),json,s,groups,day.plusDays(1),1000,"GAO");
         assertFalse(state.has("pending"));
         QueueEvidence.update(state,json,s,groups,day,2000,"GAO");
-        assertFalse(state.has("confirmed"));
+        assertEquals("1.1",state.getString("confirmed"));
         QueueEvidence.update(state,json,s,groups,day,302000,"GAO");
         assertEquals("1.1",state.getString("confirmed"));
         QueueEvidence.update(state,json,s,groups,day.plusDays(1),303000,"GAO");

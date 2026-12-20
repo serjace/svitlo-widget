@@ -12,6 +12,20 @@ import java.util.Locale;
 /** A saved address and the outage queues it belongs to. */
 final class Address {
     long domId;
+    boolean queueOnly;
+
+    // Stable local identity independent of the provider's row ID.
+    static Address forQueue(String number, int id) {
+        if (!number.matches("[0-9]{1,2}[.][0-9]") || id <= 0) throw new IllegalArgumentException();
+        Address a = new Address();
+        a.queueOnly = true;
+        a.domId = (1L << 40) + Integer.parseInt(number.replace(".", ""));
+        a.name = "Черга " + number;
+        a.full = "ГПВ";
+        a.gpvName = number;
+        a.gpvId = id;
+        return a;
+    }
     String name = "";
     String full = "";
     int gpvId, gavId, sgavId;          // 0 = address is not in such a queue
@@ -39,6 +53,11 @@ final class Address {
     }
 
     void resolve(JSONObject state, String choice, java.util.Map<String,Integer> groups, long now) {
+        if (queueOnly) {
+            if (!groups.isEmpty()) gpvId = groups.getOrDefault(gpvName, 0);
+            uncertain = gpvId == 0;
+            return;
+        }
         evidenceDay = QueueEvidence.dateOf(now);
         if (!QueueEvidence.applies(state,evidenceDay)) state = new JSONObject();
         confirmedAt = state.optLong("at");
@@ -83,6 +102,7 @@ final class Address {
         JSONObject o = new JSONObject();
         try {
             o.put("dom", domId);
+            if (queueOnly) o.put("queueOnly",true);
             o.put("name", name);
             o.put("full", full);
             o.put("gpv", gpvId);
@@ -114,6 +134,7 @@ final class Address {
     static Address fromJson(JSONObject o) {
         Address a = new Address();
         a.domId = o.optLong("dom");
+        a.queueOnly = o.optBoolean("queueOnly");
         a.name = o.optString("name");
         a.full = o.optString("full");
         a.gpvId = o.optInt("gpv");
@@ -236,6 +257,7 @@ final class Address {
     }
 
     String queuesText() {
+        if (queueOnly) return "ГПВ " + gpvName + note();
         List<String> parts = new ArrayList<>();
         if (queueId() > 0) parts.add("ГПВ " + queueName() + note());
         if (gavId > 0) parts.add("ГАВ " + gavName);

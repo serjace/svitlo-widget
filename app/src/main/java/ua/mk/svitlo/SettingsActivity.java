@@ -141,6 +141,8 @@ public class SettingsActivity extends AppCompatActivity {
 
         findViewById(R.id.btn_add).setOnClickListener(v ->
                 startActivity(new Intent(this, AddAddressActivity.class)));
+        findViewById(R.id.btn_add_queue).setOnClickListener(v ->
+                startActivity(new Intent(this, AddAddressActivity.class).putExtra("queueOnly",true)));
         findViewById(R.id.btn_share).setOnClickListener(v -> share(this));
         findViewById(R.id.btn_site).setOnClickListener(v -> {
             try {
@@ -354,7 +356,7 @@ public class SettingsActivity extends AppCompatActivity {
 
     /** Address, queues and — only when limited — the notification hours. */
     private static String subText(Address a) {
-        String s = a.full + "\n" + a.queuesText();
+        String s = a.queueOnly ? a.queuesText() : a.full + "\n" + a.queuesText();
         String hours = a.notifyHoursText();
         if (a.notify && !hours.isEmpty()) s += "\n🔔 " + hours;
         return s;

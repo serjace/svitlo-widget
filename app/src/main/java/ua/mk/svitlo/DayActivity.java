@@ -206,7 +206,7 @@ public class DayActivity extends AppCompatActivity {
             if (address == null || sch == null) return;
             LocalDate date = now.toLocalDate().plusDays(day);
             Address a = address.forDay(date);
-            full.setText(a.full + (a.queueId() > 0 ? " · черга " + a.queueName() + a.note() : ""));
+            full.setText(a.queueOnly ? a.queuesText() : a.full + (a.queueId() > 0 ? " · черга " + a.queueName() + a.note() : ""));
 
             java.util.List<DayOutages.Entry> entries = DayOutages.entries(sch, a, date, now);
             int[] slots = a.queueId() > 0 ? sch.slots(date, a.queueId()) : null;

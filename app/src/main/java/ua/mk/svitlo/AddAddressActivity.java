@@ -154,17 +154,24 @@ public class AddAddressActivity extends AppCompatActivity {
             nfDays = old.nfDays;
         }
         setupNotifyHours();
-        resetBelow(0);
-        load(0, "/api/addr/filii");
-        if (old != null && old.filId == 0 && !old.nsName.isEmpty()) findDistrict(old.nsName);
-        btnSave.setOnClickListener(v -> save());
+        boolean queue = old != null ? old.queueOnly : getIntent().getBooleanExtra("queueOnly",false);
+        if (queue) {
+            toolbar.setTitle(old == null ? "Додати чергу" : "Редагувати чергу");
+            setupQueue(old);
+        } else {
+            resetBelow(0);
+            load(0, "/api/addr/filii");
+            if (old != null && old.filId == 0 && !old.nsName.isEmpty()) findDistrict(old.nsName);
+            btnSave.setOnClickListener(v -> save());
+        }
 
         // Editing: the address can also be deleted here
         View del = findViewById(R.id.btn_delete);
         if (old != null) {
+            if (queue) ((TextView)del).setText("Видалити чергу");
             del.setVisibility(View.VISIBLE);
             del.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
-                    .setTitle("Видалити адресу?")
+                    .setTitle(queue ? "Видалити чергу?" : "Видалити адресу?")
                     .setMessage(old.name + "\n" + old.full)
                     .setPositiveButton("Видалити", (d, w) -> {
                         new Store(this).removeAddress(old.domId);
@@ -181,6 +188,79 @@ public class AddAddressActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         bg.shutdown();
+    }
+
+    private String selectedQueue = "";
+
+    private void setupQueue(Address old) {
+        for (TextInputLayout box : boxes) box.setVisibility(View.GONE);
+        ((TextView)findViewById(R.id.add_help)).setText("Лише графік ГПВ. Без аварій та ремонтів за адресою.");
+        ((TextInputLayout)findViewById(R.id.name_box)).setHelperText("Без назви показуватимемо номер черги.");
+        Button select = findViewById(R.id.queue_select);
+        select.setVisibility(View.VISIBLE);
+        if (old != null) {
+            selectedQueue = old.gpvName;
+            select.setText("Черга " + selectedQueue);
+            if (old.name.equals("Черга " + selectedQueue)) etName.setText("");
+        }
+        Store store = new Store(this);
+        java.util.Map<String,Integer> groups = QueueEvidence.groups(store.cache("q3"));
+        Runnable choose = () -> {
+            String[] options = groups.keySet().toArray(new String[0]);
+            new MaterialAlertDialogBuilder(this).setTitle("Оберіть чергу ГПВ")
+                    .setItems(options, (dialog,i) -> {
+                        selectedQueue = options[i];
+                        select.setText("Черга " + selectedQueue);
+                        tvStatus.setText("");
+                        btnSave.setEnabled(true);
+                    }).show();
+        };
+        select.setOnClickListener(v -> {
+            if (!groups.isEmpty()) { choose.run(); return; }
+            select.setEnabled(false);
+            tvStatus.setText("Завантажуємо черги…");
+            bg.execute(() -> {
+                java.util.Map<String,Integer> loaded = new java.util.TreeMap<>();
+                try { loaded.putAll(QueueEvidence.groups(Api.getArray("/api/outage-queue/by-type/3").toString())); }
+                catch (Exception ignored) {}
+                ui.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    select.setEnabled(true);
+                    groups.putAll(loaded);
+                    tvStatus.setText(groups.isEmpty() ? "Не вдалося завантажити черги. Спробуйте ще раз." : "");
+                    if (!groups.isEmpty()) choose.run();
+                });
+            });
+        });
+        btnSave.setEnabled(groups.containsKey(selectedQueue));
+        btnSave.setOnClickListener(v -> {
+            Address a = Address.forQueue(selectedQueue, groups.get(selectedQueue));
+            if (a.domId != replaceDom && store.find(a.domId) != null) {
+                tvStatus.setText("Цю чергу вже додано.");
+                return;
+            }
+            String name = etName.getText().toString().trim();
+            if (!name.isEmpty()) a.name = name;
+            a.nfMode = nfMode;
+            a.nfFrom = nfFrom;
+            a.nfTo = nfTo;
+            a.nfDays = nfDays;
+            List<Address> list = store.addresses();
+            if (old == null) list.add(a);
+            else {
+                for (int i=0; i<list.size(); i++) if (list.get(i).domId == replaceDom) {
+                    a.notify = list.get(i).notify;
+                    list.set(i,a);
+                }
+                if (replaceDom != a.domId) store.replaceDomRefs(replaceDom,a.domId);
+            }
+            store.saveAddresses(list);
+            store.setActiveDom(a.domId);
+            Context app = getApplicationContext();
+            new Thread(() -> Updater.tick(app,true)).start();
+            finish();
+        });
+        if (old == null) select.performClick();
     }
 
     private void select(int lvl, Item it) {

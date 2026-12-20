@@ -115,6 +115,7 @@ final class Updater {
             });
         }
         for (Address a : list) {
+            if (a.queueOnly) continue;
             jobs.add(() -> {
                 try {
                     String result = Works.fetch(a.domId);
@@ -177,6 +178,7 @@ final class Updater {
         AtomicBoolean changed = new AtomicBoolean();
         jobs.clear();
         for (Address a : list) {
+            if (a.queueOnly) continue;
             boolean due = queuesNow || !a.pendQ.isEmpty() || now - a.queuesCheckedAt >= 30 * 60 * 1000L;
             if (due) jobs.add(() -> {
                 if (checkQueues(st, a, now)) changed.set(true);
@@ -187,6 +189,7 @@ final class Updater {
         Schedule schedule = Schedule.load(st);
         java.util.Map<String,Integer> groups = QueueEvidence.groups(got[4]);
         for (Address a : list) {
+            if (a.queueOnly) continue;
             String json = received.get(a.domId);
             if (json == null || groups.isEmpty()) continue;
             try {
