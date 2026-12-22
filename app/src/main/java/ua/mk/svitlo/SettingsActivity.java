@@ -45,8 +45,7 @@ public class SettingsActivity extends AppCompatActivity {
     private static final int[] CHIPS = {R.id.chip_10, R.id.chip_15, R.id.chip_30};
     private static final int[] INTERVALS = {5, 10, 15, 30};
     private static final int[] INTERVAL_BUTTONS = {R.id.btn_int_5, R.id.btn_int_10, R.id.btn_int_15, R.id.btn_int_30};
-    private static final float[] SCALES = {0.85f, 1f, 1.15f, 1.3f};
-    private static final String[] SCALE_NAMES = {"Менший", "Звичайний", "Більший", "Найбільший"};
+    private static final float[] SCALES = {0f, 0.85f, 1f, 1.15f, 1.3f};
 
     private RecyclerView addrList;
     private TextView addrEmpty;
@@ -178,10 +177,13 @@ public class SettingsActivity extends AppCompatActivity {
 
         // Widget text size: drop-down list
         MaterialAutoCompleteTextView ws = findViewById(R.id.ac_wscale);
-        ws.setSimpleItems(SCALE_NAMES);
-        int wsIdx = 1;
+        int percent = Math.round(100 * WidgetText.scale(0, getResources().getConfiguration().fontScale));
+        String[] scaleNames = {"Авто · " + percent + "%", "Малий · 85%", "Стандартний · 100%",
+                "Великий · 115%", "Дуже великий · 130%"};
+        ws.setSimpleItems(scaleNames);
+        int wsIdx = 0;
         for (int i = 0; i < SCALES.length; i++) if (Math.abs(SCALES[i] - st.widgetScale()) < 0.01f) wsIdx = i;
-        ws.setText(SCALE_NAMES[wsIdx], false);
+        ws.setText(scaleNames[wsIdx], false);
         ws.setOnItemClickListener((parent, view, position, id) -> {
             if (position < 0 || position >= SCALES.length) return;
             Store s = new Store(this);

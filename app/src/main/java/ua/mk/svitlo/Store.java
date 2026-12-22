@@ -140,9 +140,9 @@ final class Store {
         p.edit().remove("w_" + widgetId).remove("wl_" + widgetId).apply();
     }
 
-    /** Text size on all widgets, chosen in Settings: 0.85, 1 (default), 1.15 or 1.3. */
+    /** Text size on all widgets, chosen in Settings: 0 (automatic), 0.85, 1, 1.15 or 1.3. */
     float widgetScale() {
-        return p.getFloat("w_scale", 1f);
+        return p.getFloat("w_scale", 0f);
     }
 
     void setWidgetScale(float k) {

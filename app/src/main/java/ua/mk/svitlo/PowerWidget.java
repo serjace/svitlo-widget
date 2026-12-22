@@ -113,11 +113,6 @@ public class PowerWidget extends AppWidgetProvider {
         v.setTextViewTextSize(viewId, TypedValue.COMPLEX_UNIT_DIP, dp);
     }
 
-    /** Same colour with some transparency, for secondary text. */
-    private static int soft(int color, int alpha) {
-        return (color & 0x00FFFFFF) | (alpha << 24);
-    }
-
     /** On older MIUI, let TextView wrap in the actual host rather than relying on
      * the launcher's height estimate to cap primary text size or force one line. */
     private static boolean legacyMiui() {
@@ -158,10 +153,10 @@ public class PowerWidget extends AppWidgetProvider {
 
         // Which place this is — always clearly visible
         String place = a == null ? "Світло" : a.name;
-        if (small && a != null && (a.temporary() || a.manual || a.uncertain)) {
-            place = a.queueName() + (a.uncertain ? " ?" : a.manual ? " вручну" : " тимч.") + " · " + place;
-        } else if (a != null && (a.temporary() || a.manual || a.uncertain))
-            place += " · " + a.queueName() + (a.uncertain ? " ?" : a.manual ? " вручну" : " тимч.");
+        if (a != null && !a.queueName().isEmpty() && !place.equals("Черга " + a.queueName())) {
+            place += " · " + a.queueName();
+        }
+        if (a != null && a.uncertain) place += " ?";
         long f = st.fetchedAt();
         if (f > 0 && (st.lastError() > f || System.currentTimeMillis() - f > 45 * 60 * 1000L)) {
             place += " · дані на " + Instant.ofEpochMilli(f).atZone(Schedule.ZONE)
@@ -185,154 +180,118 @@ public class PowerWidget extends AppWidgetProvider {
             v.setOnClickPendingIntent(R.id.w_switch, swPi);
         }
 
-        // Fixed text sizes × the size chosen in Settings; a phrase too long for the width
-        // gets a little smaller. Portrait size: width = MIN_WIDTH, height = MAX_HEIGHT.
         float k = st.widgetScale();
+        if (k <= 0) k = WidgetText.scale(0,ctx.getResources().getConfiguration().fontScale);
         Bundle opts = AppWidgetManager.getInstance(ctx).getAppWidgetOptions(id);
-        int wDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
-        int hDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
-        float inner = wDp > 0 ? wDp - (small ? 24 : 28) : 0;
-        float nameW = inner > 0 ? inner - (small ? 21 : 24) - (several ? (small ? 44 : 50) : 0) : 0;
-        v.setInt(R.id.w_status, "setMaxLines", small ? 2 : 1);
-        v.setInt(R.id.w_detail, "setMaxLines", small ? 2 : 1);
-        v.setViewVisibility(R.id.w_header, View.VISIBLE);
-        if (!small) {
-            v.setViewVisibility(R.id.w_icon, View.VISIBLE);
-            v.setInt(R.id.w_status_row, "setMinimumHeight", Math.round(40 * ctx.getResources().getDisplayMetrics().density));
+        boolean landscape = ctx.getResources().getConfiguration().orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int width = opts.getInt(landscape ? AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH :
+                AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH);
+        int height = opts.getInt(landscape ? AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT :
+                AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT);
+        if (height <= 0) height = small ? 150 : 160;
+        float inner = Math.max(50, (width > 0 ? width : small ? 150 : 300) - (small ? 24 : 28));
+        float nameW = Math.max(24, inner - (small ? 21 : 24) - (several ? (small ? 44 : 50) : 0));
+        float density = ctx.getResources().getDisplayMetrics().density;
+        int pad = height < 120 ? 3 : height < 150 ? 6 : 10;
+        v.setViewPadding(R.id.w_root, Math.round((small ? 14 : 16)*density), Math.round(pad*density),
+                Math.round((small ? 10 : 12)*density), Math.round(pad*density));
+        boolean header = height >= 107 || several;
+        v.setViewVisibility(R.id.w_header,header ? View.VISIBLE : View.GONE);
+        float name = Fit.size(ctx,place,(small ? 16*k : WidgetText.body(k)),Math.max(12,WidgetText.body(k)*.8f),nameW,true,1);
+        // Keep the queue and stale-data warning visible even with a long nickname.
+        if (a != null && !Fit.fits(ctx,place,name,nameW,true,1)) {
+            String suffix = place.substring(a.name.length());
+            String label = a.name;
+            while (!label.isEmpty() && !Fit.fits(ctx,label + "…" + suffix,name,nameW,true,1))
+                label = label.substring(0,label.offsetByCodePoints(label.length(),-1));
+            String compact = label.isEmpty() ? suffix.replaceFirst("^ · ","") : label + "…" + suffix;
+            if (compact.isEmpty() || !Fit.fits(ctx,compact,name,nameW,true,1))
+                compact = a.queueName() + (a.uncertain ? " ?" : "") + (suffix.contains("дані на") ? " !" : "");
+            if (!compact.isEmpty()) v.setTextViewText(R.id.w_address,compact);
         }
-        float dp = ctx.getResources().getDisplayMetrics().density;
-        v.setViewPadding(R.id.w_root, Math.round((small ? 14 : 16) * dp), Math.round(10 * dp),
-                Math.round((small ? 10 : 12) * dp), Math.round(10 * dp));
-        boolean tight = (hDp > 0 && hDp < (small ? 162 : 135) * k)
-                || (inner > 0 && inner < (small ? 128 : 245) * k);
-        if (tight || ctx.getResources().getConfiguration().fontScale > 1.05f
-                || ctx.getResources().getConfiguration().screenWidthDp < 360) {
-            accessibleText(ctx, v, s, place, k, inner, nameW, hDp, small);
-            return v;
-        }
-        size(v, R.id.w_address, Fit.size(ctx, place, (small ? 16 : 18) * k, 13, nameW, true, 1));
-
+        size(v,R.id.w_address,name);
+        float available = height - 2*pad - (header ? Math.max(small ? 32 : 34,Fit.lineDp(name)) : 0) - 4;
         if (small) {
-            size(v, R.id.w_status, Fit.size(ctx, widgetTitle(s, true), 26 * k, 18 * k, inner, true, 2));
-            v.setTextViewText(R.id.w_detail, s.shortDetail);
-            size(v, R.id.w_detail, Fit.size(ctx, s.shortDetail, 19 * k, 14 * k, inner, true, 2));
-            if (legacyMiui()) {
-                v.setInt(R.id.w_detail, "setMaxLines", 3);
-                size(v, R.id.w_detail, 19 * k);
-            }
-            smallNext(ctx, v, s, inner, hDp - 20 - 32 - 4
-                    - 2 * Fit.lineDp(26 * k) - (legacyMiui() ? 3 : 2) * Fit.lineDp(19 * k), 17 * k);
-            return v;
+            square(ctx,v,s,k,inner,available);
+        } else {
+            wide(ctx,v,s,k,inner,available,on);
         }
-
-        v.setImageViewResource(R.id.w_icon, Timeline.iconRes(s.level));
-        String title = s.title;
-        float titleW = inner > 0 ? inner - 42 : 0;
-        // "Аварійне відключення" is long: a narrow widget says just "Аварія"
-        if (s.work != null && s.work.emergency() && !Fit.fits(ctx, title, 22 * k, titleW, true, 1)) {
-            title = "Аварія";
-            v.setTextViewText(R.id.w_status, title);
-        }
-        float statusSize = Fit.size(ctx, title, 31 * k, 22 * k, titleW, true, 1);
-        size(v, R.id.w_status, statusSize);
-
-        // Next change: with the countdown if it fits, otherwise just the time
-        String detail = s.detail;
-        float detailMax = 19 * k;
-        if (!Fit.fits(ctx, detail, detailMax * 0.85f, inner, true, 1)) detail = s.line1;
-        // Only the all-clear summary wraps; keep the established event/countdown layout.
-        boolean daySummary = s.level == Status.GREEN && s.shown == 1;
-        int detailLines = daySummary && !Fit.fits(ctx, detail, detailMax, inner, true, 1) ? 2 : 1;
-        float detailSize = Fit.size(ctx, detail, detailMax, 14 * k, inner, true, detailLines);
-        if (legacyMiui()) {
-            detailSize = detailMax;
-            detailLines = 3;
-        }
-        v.setInt(R.id.w_detail, "setMaxLines", detailLines);
-        v.setTextViewText(R.id.w_detail, detail);
-        size(v, R.id.w_detail, detailSize);
-
-        // What comes after that; a taller widget shows more of the coming periods.
-        // An emergency / planned works: the reason first (up to 2 lines). During an emergency
-        // the schedule doesn't matter, so nothing else.
-        float rowSize = 17 * k;
-        float used = 20 + 34 + 2 + Math.max(40, Fit.lineDp(statusSize)) + detailLines * Fit.lineDp(detailSize) + 4 + 4;
-        int rows = hDp == 0 ? 2 : (int) Math.max(0, Math.min(ROWS.length,
-                (hDp - used) / (Fit.lineDp(rowSize) + 1)));
-        List<String> texts = new ArrayList<>();
-        boolean reason = s.work != null && !s.work.reason.isEmpty();
-        if (s.work == null || !s.work.overdue(now.toEpochSecond())) {
-            for (int[] r : s.after(ROWS.length)) {
-                texts.add(Status.rowTime(r, s.nowIdx) + "  " + Status.rowLabel(r).toLowerCase());
-            }
-        }
-        // Use one size for visible periods. A long repair reason is sized separately.
-        float periodSize = rowSize;
-        for (int i = 0; i < Math.min(rows, texts.size()); i++) {
-            periodSize = Math.min(periodSize, Fit.size(ctx, texts.get(i), rowSize, 15 * k, inner, false, 1));
-        }
-        if (reason) texts.add(s.work.reason);
-        int room = rows;
-        for (int n = 0; n < ROWS.length; n++) {
-            String text = n < texts.size() ? texts.get(n) : null;
-            int lines = reason && n == texts.size() - 1 ? 2 : 1;
-            float sz = lines == 1 ? periodSize : Fit.size(ctx, text, rowSize, 12 * k, inner, false, lines);
-            if (text != null && lines == 1 && room >= 2 && !Fit.fits(ctx, text, sz, inner, false, 1)) lines = 2;
-            if (lines == 2 && (room == 1 || Fit.fits(ctx, text, sz, inner, false, 1))) lines = 1;
-            if (text != null && room >= lines) {
-                room -= lines;
-                v.setViewVisibility(ROWS[n], View.VISIBLE);
-                v.setTextViewText(ROWS[n], text);
-                v.setInt(ROWS[n], "setMaxLines", lines);
-                v.setTextColor(ROWS[n], soft(on, 0xF2));
-                size(v, ROWS[n], sz);
-            } else {
-                room = 0;
-                v.setViewVisibility(ROWS[n], View.GONE);
-            }
-        }
+        v.setContentDescription(R.id.w_root, place + ". " + s.title + ". " + s.line1 + ". " + s.line2);
         return v;
     }
 
-    /** Convert SP through Android (including Android 14's nonlinear scaling) to measured DP. */
-    private static String widgetTitle(Status s, boolean small) {
-        if (small && s.level == Timeline.RISK) return "Ризик вимкнення";
-        return s.title;
+    private static void wide(Context ctx, RemoteViews v, Status s, float k, float width, float height, int color) {
+        String title = s.level == Timeline.RISK ? "Можуть вимкнути" : s.title;
+        if (s.work != null && s.work.emergency()) title = "Аварія";
+        float body = WidgetText.body(k);
+        float goal = Math.max(12,Math.min(WidgetText.heading(k),
+                (height-6)/1.22f * WidgetText.heading(k)/(WidgetText.heading(k)+body)));
+        boolean icon = height >= 56 && Fit.fits(ctx,title,goal*.96f,width-42,true,1);
+        v.setImageViewResource(R.id.w_icon,Timeline.iconRes(s.level));
+        v.setViewVisibility(R.id.w_icon,icon ? View.VISIBLE : View.GONE);
+        v.setInt(R.id.w_status_row,"setMinimumHeight",0);
+        float titleW = width - (icon ? 42 : 8);
+        if (!Fit.fits(ctx,title,12,titleW,true,1)) title = s.level == Timeline.RISK ? "Є ризик" :
+                s.level == Timeline.UNKNOWN ? "Немає даних" : title;
+        float heading = Fit.size(ctx,title,goal,12,titleW,true,1);
+        v.setTextViewText(R.id.w_status,title);
+        size(v,R.id.w_status,heading);
+        float left = height - Math.max(icon ? 34 : 0,Fit.lineDp(heading));
+        float wanted = Math.max(12,Math.min(body,(left-4)/1.22f));
+        int count = WidgetText.capacity(left,wanted);
+        List<String> rows = new ArrayList<>();
+        if (s.work == null && s.shown == 2 && s.level != Timeline.UNKNOWN) {
+            for (int i=1; i<s.next.size() && rows.size()<count; i++) {
+                int[] period = s.next.get(i);
+                if (period[2] == Timeline.UNKNOWN) break;
+                String text = WidgetText.period(period,count == 1 || k >= 1.25f);
+                if (!Fit.fits(ctx,text,wanted,width,true,1)) text = WidgetText.period(period,true);
+                if (!Fit.fits(ctx,text,Math.max(12,wanted*.95f),width,true,1)) {
+                    if (!rows.isEmpty()) break;
+                    text = s.shortDetail;
+                }
+                rows.add(text);
+            }
+        }
+        if (rows.isEmpty()) {
+            String detail = s.line1;
+            if (s.level == Timeline.ON && s.shown == 1 && s.work == null && !s.next.isEmpty())
+                detail = "До кінця доби без відключень";
+            if (!Fit.fits(ctx,detail,wanted*.9f,width,true,1) && !s.shortDetail.isEmpty()
+                    && s.shortDetail.length() < detail.length()) detail = s.shortDetail;
+            if (!Fit.fits(ctx,detail,12,width,true,1)) detail = WidgetText.untilChange(s);
+            if (!Fit.fits(ctx,detail,12,width,true,1)) detail = "Деталі в застосунку";
+            rows.add(detail);
+            if (s.work != null && count > 1 && !s.work.reason.isEmpty()
+                    && Fit.fits(ctx,s.work.reason,wanted,width,true,1)) rows.add(s.work.reason);
+            if (s.work != null && !s.work.emergency()) {
+                for (int[] period : s.after(count)) {
+                    if (rows.size() >= count) break;
+                    String line = WidgetText.period(period,false);
+                    if (!Fit.fits(ctx,line,wanted,width,true,1)) break;
+                    rows.add(line);
+                }
+            }
+        }
+        float common = wanted;
+        for (String row : rows) common = Fit.size(ctx,row,common,12,width,true,1);
+        int gap = WidgetText.spacing(left,common,rows.size());
+        int pixels = Math.round(gap * ctx.getResources().getDisplayMetrics().density);
+        for (int i=0; i<=ROWS.length; i++) {
+            int id = i == 0 ? R.id.w_detail : ROWS[i-1];
+            v.setViewVisibility(id,i<rows.size() ? View.VISIBLE : View.GONE);
+            if (i>=rows.size()) continue;
+            v.setTextViewText(id,rows.get(i));
+            v.setTextColor(id,color);
+            v.setViewPadding(id,0,pixels,0,0);
+            size(v,id,common);
+        }
     }
 
-    private static float scaled(Context ctx, float sp) {
-        android.util.DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
-        return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, dm) / dm.density;
-    }
-
-    /** Large system fonts: use all the width, then spend remaining height on secondary rows.
-     * Widgets cannot scroll, so the status and next time always take priority. */
-    private static void accessibleText(Context ctx, RemoteViews v, Status s, String place, float k,
-                                       float inner, float nameW, int height, boolean small) {
-        boolean legacy = legacyMiui();
-        // Older MIUI's large system font used to overwhelm the explicit widget size setting.
-        // Keep that setting in measured DP there; other launchers retain system SP scaling.
-        float nameWanted = (small ? 16 : 18) * k;
-        float name = Fit.size(ctx, place, legacy ? nameWanted : scaled(ctx, nameWanted), 13, nameW, true, 1);
-        size(v, R.id.w_address, name);
-        float header = Math.max(small ? 32 : 34, Fit.lineDp(name));
-        if (height > 0 && height < 118) {
-            v.setViewVisibility(R.id.w_header, View.GONE);
-            header = 0;
-        }
-        int vertical = height > 0 && height < 100 ? 2 : 10;
-        float density = ctx.getResources().getDisplayMetrics().density;
-        v.setViewPadding(R.id.w_root, Math.round((small ? 14 : 16) * density), Math.round(vertical * density),
-                Math.round((small ? 10 : 12) * density), Math.round(vertical * density));
-        float available = Math.max(24, (height > 0 ? height : (small ? 150 : 180)) - 2 * vertical - header - 6);
-        if (!small) {
-            v.setViewVisibility(R.id.w_icon, View.GONE);
-            v.setInt(R.id.w_status_row, "setMinimumHeight", 0);
-        }
-
-        String title = widgetTitle(s, small);
-        float desired = (small ? 26 : 31) * k;
-        if (!legacy) desired = scaled(ctx, desired);
+    private static void square(Context ctx, RemoteViews v, Status s, float k, float inner, float available) {
+        String title = widgetTitle(s,true);
+        float desired = WidgetText.heading(k);
         WidgetText.Measure measure = (text, size, lines) -> Fit.fits(ctx, text, size, inner, true, lines);
         float titleBudget = Math.min(available - 18, Math.max(40, available * 0.55f));
         WidgetText.Block heading = WidgetText.fit(title, desired, titleBudget, 2, measure);
@@ -345,12 +304,8 @@ public class PowerWidget extends AppWidgetProvider {
         size(v, R.id.w_status, heading.size);
 
         float remaining = available - heading.height();
-        float wanted = legacy ? 19 * k : scaled(ctx, 19 * k);
-        WidgetText.Block detail = WidgetText.fit(small ? s.shortDetail : s.line1, wanted, remaining, 2, measure);
-        if (detail == null || detail.size < 14) {
-            WidgetText.Block shorter = WidgetText.fit(s.shortDetail, wanted, remaining, 2, measure);
-            if (shorter != null && (detail == null || shorter.size > detail.size)) detail = shorter;
-        }
+        float wanted = WidgetText.body(k);
+        WidgetText.Block detail = WidgetText.fit(s.shortDetail, wanted, remaining, legacyMiui() ? 3 : 2, measure);
         if (detail == null || detail.size < 14) {
             WidgetText.Block time = WidgetText.fit(WidgetText.untilChange(s), wanted, remaining, 2, measure);
             if (time != null && (detail == null || time.size > detail.size)) detail = time;
@@ -359,35 +314,13 @@ public class PowerWidget extends AppWidgetProvider {
         v.setInt(R.id.w_detail, "setMaxLines", detail.lines);
         v.setTextViewText(R.id.w_detail, detail.text);
         size(v, R.id.w_detail, detail.size);
-        v.setContentDescription(R.id.w_root, place + ". " + s.title + ". " + s.line1 + ". " + s.line2);
         float left = remaining - detail.height() - 4;
-        float rowSize = legacy ? 17 * k : scaled(ctx, 17 * k);
-        if (small) {
-            smallNext(ctx, v, s, inner, left, rowSize);
-            return;
-        }
-        List<String> rows = new ArrayList<>();
-        if (s.work == null || s.next.size() > 1) {
-            for (int[] r : s.after(ROWS.length)) {
-                rows.add(Status.rowTime(r, s.nowIdx) + "  " + Status.rowLabel(r).toLowerCase());
-            }
-        }
-        if (s.work != null && !s.work.reason.isEmpty()) rows.add(s.work.reason);
-        for (int i = 0; i < ROWS.length; i++) {
-            String row = i < rows.size() ? rows.get(i) : null;
-            int lines = row != null && Fit.fits(ctx, row, rowSize, inner, false, 1) ? 1 : 2;
-            boolean show = row != null && left >= lines * Fit.lineDp(rowSize)
-                    && Fit.fits(ctx, row, rowSize, inner, false, lines);
-            v.setViewVisibility(ROWS[i], show ? View.VISIBLE : View.GONE);
-            if (!show) left = 0; // Never skip the nearest period to show a later one.
-            if (show) {
-                left -= lines * Fit.lineDp(rowSize);
-                v.setTextViewText(ROWS[i], row);
-                v.setInt(ROWS[i], "setMaxLines", lines);
-                v.setTextColor(ROWS[i], ctx.getColor(Timeline.contentColor(s.level)));
-                size(v, ROWS[i], rowSize);
-            }
-        }
+        smallNext(ctx,v,s,inner,left,wanted);
+    }
+
+    private static String widgetTitle(Status s, boolean small) {
+        if (small && s.level == Timeline.RISK) return "Ризик вимкнення";
+        return s.title;
     }
 
     /** The square widget gains a next-period row when the user makes it tall enough. */
@@ -396,7 +329,7 @@ public class PowerWidget extends AppWidgetProvider {
         v.setViewVisibility(R.id.w_row1, View.GONE);
         if (next.isEmpty()) return;
         int[] p = next.get(0);
-        String text = Status.rowTime(p, s.nowIdx) + "  " + Status.rowLabel(p).toLowerCase();
+        String text = WidgetText.period(p,false);
         int lines = Fit.fits(ctx, text, size, width, false, 1) ? 1 : 2;
         if (height < lines * Fit.lineDp(size) || !Fit.fits(ctx, text, size, width, false, lines)) return;
         v.setViewVisibility(R.id.w_row1, View.VISIBLE);

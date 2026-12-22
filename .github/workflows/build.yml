@@ -34,6 +34,10 @@ jobs:
           echo "Key alias: $ALIAS"
           echo "KEY_ALIAS=$ALIAS" >> "$GITHUB_ENV"
 
+      # Local test APKs used 47 and 48. Keep the release tag and APK in sync.
+      - name: Set release number
+        run: echo "SVITLO_BUILD=$((GITHUB_RUN_NUMBER + 2))" >> "$GITHUB_ENV"
+
       - name: Build
         run: gradle assembleRelease --no-daemon --stacktrace
 
@@ -48,8 +52,8 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Світло v1.0.${{ github.run_number }}
+          tag_name: v1.0.${{ env.SVITLO_BUILD }}
+          name: Світло v1.0.${{ env.SVITLO_BUILD }}
           body: Завантажте svitlo.apk на телефон і встановіть.
           files: svitlo.apk
           make_latest: true
